@@ -1,6 +1,10 @@
 package strategy
 
-import "testing"
+import (
+	"math"
+	"testing"
+	"time"
+)
 
 // orderedIDs returns the current strategy order as a slice of IDs.
 func orderedIDs(m *Manager) []string {
@@ -174,5 +178,53 @@ func TestSortStrategiesSingleAndEmpty(t *testing.T) {
 	empty.sortStrategies()
 	if len(empty.strategies) != 0 {
 		t.Fatalf("expected empty strategy list, got %v", orderedIDs(empty))
+	}
+}
+
+// TestSortStrategiesLatencyBreaksTie: equal priority and confidence, the faster
+// strategy goes first. Latency used to be measured and then ignored.
+func TestSortStrategiesLatencyBreaksTie(t *testing.T) {
+	m := NewManager()
+	m.Register(&mockStrategy{id: "slow", priority: 10})
+	m.Register(&mockStrategy{id: "fast", priority: 10})
+	setConfidence(m, "slow", 0.5)
+	setConfidence(m, "fast", 0.5)
+	m.results["slow"].AvgLatency = 800 * time.Millisecond
+	m.results["fast"].AvgLatency = 60 * time.Millisecond
+
+	m.sortStrategies()
+
+	assertOrder(t, m, []string{"fast", "slow"})
+}
+
+// TestSortStrategiesLatencyDoesNotJumpPriority: latency alone never moves a
+// strategy past one with a better priority.
+func TestSortStrategiesLatencyDoesNotJumpPriority(t *testing.T) {
+	m := NewManager()
+	m.Register(&mockStrategy{id: "next", priority: 6})
+	m.Register(&mockStrategy{id: "first", priority: 5})
+	setConfidence(m, "next", 0.5)
+	setConfidence(m, "first", 0.5)
+	m.results["first"].AvgLatency = 10 * time.Second
+	m.results["next"].AvgLatency = 20 * time.Millisecond
+
+	m.sortStrategies()
+
+	assertOrder(t, m, []string{"first", "next"})
+}
+
+func TestLatencyPenalty(t *testing.T) {
+	for _, tc := range []struct {
+		avg  time.Duration
+		want float64
+	}{
+		{0, 0},
+		{100 * time.Millisecond, 0},
+		{200 * time.Millisecond, 1.0 / 3},
+		{time.Minute, maxLatencyPenalty},
+	} {
+		if got := latencyPenalty(tc.avg); math.Abs(got-tc.want) > 1e-9 {
+			t.Errorf("latencyPenalty(%v) = %v, want %v", tc.avg, got, tc.want)
+		}
 	}
 }

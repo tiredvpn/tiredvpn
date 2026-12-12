@@ -64,11 +64,11 @@ func TestApplyAdaptiveDefaults(t *testing.T) {
 		if cfg.ReprobeInterval != 5*time.Minute {
 			t.Errorf("ReprobeInterval = %v, want 5m", cfg.ReprobeInterval)
 		}
-		if cfg.CircuitThreshold != 3 {
-			t.Errorf("CircuitThreshold = %d, want 3", cfg.CircuitThreshold)
+		if cfg.CircuitThreshold != 5 {
+			t.Errorf("CircuitThreshold = %d, want 5", cfg.CircuitThreshold)
 		}
-		if cfg.CircuitResetTime != 5*time.Minute {
-			t.Errorf("CircuitResetTime = %v, want 5m", cfg.CircuitResetTime)
+		if cfg.CircuitResetTime != 30*time.Second {
+			t.Errorf("CircuitResetTime = %v, want 30s", cfg.CircuitResetTime)
 		}
 	})
 

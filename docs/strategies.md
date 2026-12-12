@@ -288,7 +288,16 @@ first; QUIC gets its turn once TCP has demonstrably failed.
 `ProbeAll` fans out over every strategy with priority > 0 and probes the
 endpoint the selector has pinned — not the whole `[[servers]]` pool. Probes are
 deliberately shallow (most are a plain TCP connect), so a successful probe means
-reachable, not working.
+reachable, not working. Probe results move confidence and latency, which affect
+ordering, but they never touch the circuit breaker: only a real Connect records
+success or failure there.
+
+### Ordering
+
+Strategies are sorted by `priority - 2*confidence + latency_penalty`. The
+penalty is 0 up to 100 ms average latency, then grows as `log2(avg/100ms)/3`
+and is capped at 0.9: on its own it reorders strategies of equal priority but
+cannot push one past a neighbour with a better priority.
 
 ### Circuit breakers
 
@@ -309,9 +318,11 @@ over 2 minutes:
 The half-open recovery path is under active change, so its exact mechanics may
 still shift.
 
-`-circuit-threshold` and `-circuit-reset` are parsed and logged but **not wired
-into the manager**; the breaker uses the fixed defaults above. Same for
-`-fallback`: mid-session fallback is unconditional and the flag changes nothing.
+`-circuit-threshold` sets the consecutive-failure count (default 5) and
+`-circuit-reset` the first reset timeout (default 30s). A reset above 5m raises
+the backoff cap to the same value. The sample count and failure-rate conditions
+stay fixed. `-fallback=false` keeps a live TUN tunnel on its current strategy
+instead of moving it back to a better one after a reprobe.
 
 ### Mid-session fallback
 

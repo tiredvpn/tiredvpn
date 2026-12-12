@@ -416,11 +416,11 @@ ADAPTIVE STRATEGY:
   -reprobe-interval duration
         How often to re-probe strategies (default 5m0s)
   -circuit-threshold int
-        Failures before circuit opens (default 3)
+        Consecutive failures before a strategy's circuit can open (default 5)
   -circuit-reset duration
-        Time before circuit tries half-open (default 5m0s)
+        Initial wait before an open circuit tries half-open; doubles on each re-open up to max(5m, this) (default 30s)
   -fallback
-        Enable mid-session fallback to other strategies (default true)
+        Move a live TUN tunnel back to a better strategy once a reprobe finds it working (default true)
 
 TRAFFIC SHAPING (morph strategies):
   -shaper string
@@ -726,8 +726,8 @@ func runClient(args []string) {
 
 	// Adaptive strategy flags
 	reprobeInterval := fs.Duration("reprobe-interval", 5*time.Minute, "How often to re-probe strategies")
-	fs.IntVar(&cfg.CircuitThreshold, "circuit-threshold", 3, "Failures before circuit opens")
-	circuitResetTime := fs.Duration("circuit-reset", 5*time.Minute, "Time before circuit tries half-open")
+	fs.IntVar(&cfg.CircuitThreshold, "circuit-threshold", 5, "Consecutive failures before a strategy's circuit can open")
+	circuitResetTime := fs.Duration("circuit-reset", 30*time.Second, "Initial wait before an open circuit tries half-open; doubles on each re-open up to max(5m, this)")
 	fs.BoolVar(&cfg.EnableFallback, "fallback", true, "Move a live TUN tunnel back to a better strategy, make-before-break, once a periodic reprobe finds it working")
 
 	// QUIC transport flags

@@ -1088,6 +1088,23 @@ func isUDPBasedStrategy(s Strategy) bool {
 // strategy that keeps failing out of the scan altogether.
 const confidenceWeight = 2.0
 
+// latencyPenalty is how many priority points a strategy's average latency costs
+// in the scan order: nothing up to latencyFree, then log2-scaled so every
+// doubling costs the same, capped at maxLatencyPenalty. The cap stays under one
+// priority point: latency alone reorders equal priorities, and only moves a
+// strategy past a neighbour together with a confidence gap.
+func latencyPenalty(avg time.Duration) float64 {
+	if avg <= latencyFree {
+		return 0
+	}
+	return min(maxLatencyPenalty, math.Log2(float64(avg)/float64(latencyFree))/3)
+}
+
+const (
+	latencyFree       = 100 * time.Millisecond
+	maxLatencyPenalty = 0.9
+)
+
 // sortStrategies sorts by priority and confidence
 func (m *Manager) sortStrategies() {
 	// Simple bubble sort (small list)
@@ -1097,8 +1114,8 @@ func (m *Manager) sortStrategies() {
 			r1, r2 := m.results[s1.ID()], m.results[s2.ID()]
 
 			// Compare by adjusted priority (priority - confidence bonus)
-			score1 := float64(s1.Priority()) - r1.Confidence*confidenceWeight
-			score2 := float64(s2.Priority()) - r2.Confidence*confidenceWeight
+			score1 := float64(s1.Priority()) - r1.Confidence*confidenceWeight + latencyPenalty(r1.AvgLatency)
+			score2 := float64(s2.Priority()) - r2.Confidence*confidenceWeight + latencyPenalty(r2.AvgLatency)
 
 			// Android mode: adaptive penalty for UDP/QUIC strategies
 			// Base penalty is 50, but decreases with each TCP timeout
@@ -3598,6 +3615,12 @@ type DefaultManagerConfig struct {
 	// server: see internal/strategy/burst_reshape.go.
 	BurstReshape BurstReshapeConfig
 
+	// CircuitFailureThreshold and CircuitResetTimeout override the breaker's
+	// consecutive-failure threshold and initial half-open delay; zero keeps
+	// DefaultCircuitBreakerConfig.
+	CircuitFailureThreshold int
+	CircuitResetTimeout     time.Duration
+
 	// ShaperID is the 1-byte value advertised to the server in the MRPH
 	// handshake so it can rebuild the matching framing. 0 (noop) keeps the
 	// legacy wire format. Ignored when Shaper is nil.
@@ -3615,6 +3638,8 @@ func NewDefaultManager(cfg DefaultManagerConfig) *Manager {
 	// a secret of its own resolves to, and CurrentSecret must never return nil
 	// once a dial can start.
 	m.setDefaultSecret(cfg.Secret)
+
+	m.circuitBreakers = NewCircuitBreakerManager(circuitConfig(cfg.CircuitFailureThreshold, cfg.CircuitResetTimeout))
 
 	initManagerTransport(m, cfg)
 	initManagerPortHopping(m, cfg)
