@@ -796,6 +796,14 @@ func runClient(args []string) {
 		fmt.Printf("Error: -tun-mtu must be between 1280 and 9000, got %d\n", cfg.TunMTU)
 		os.Exit(1)
 	}
+	if cfg.CircuitThreshold < 0 {
+		fmt.Printf("Error: -circuit-threshold must not be negative, got %d\n", cfg.CircuitThreshold)
+		os.Exit(1)
+	}
+	if cfg.CircuitResetTime < 0 {
+		fmt.Printf("Error: -circuit-reset must not be negative, got %v\n", cfg.CircuitResetTime)
+		os.Exit(1)
+	}
 
 	// Build shaper from -shaper flag last so an explicit CLI flag wins over
 	// any [shaper] section in the TOML (CLI > TOML precedence).

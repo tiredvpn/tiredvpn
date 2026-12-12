@@ -25,11 +25,16 @@ Versions follow [Semantic Versioning](https://semver.org/).
   Both flags were parsed and logged, and the manager built every breaker from
   fixed defaults. Flag defaults now match those defaults (5 consecutive
   failures, 30s first reset) instead of the old 3 and 5m that were never
-  applied. A reset above 5m raises the backoff cap with it.
-- **Strategy ordering uses measured latency.** `sortStrategies` kept an average
-  latency per strategy and ignored it. Above 100 ms it now adds a capped
-  penalty (at most 0.9) that breaks ties between strategies of equal priority
-  without overriding priority.
+  applied. A reset above 5m raises the backoff cap with it, and a threshold
+  below 5 lowers the minimum sample count with it. Negative values are
+  rejected at startup.
+- **Strategy ordering uses measured latency between equal priorities.**
+  `sortStrategies` kept an average latency per strategy and ignored it. It now
+  keeps a separate EMA over full Connects (probes excluded, cleared on a
+  network change); above 100 ms it adds a capped penalty that orders
+  strategies of the same priority. Strategies of different priority are never
+  reordered by latency. The live-tunnel upgrade check uses the same
+  comparison as the scan.
 - Docs: `-fallback` is wired (it controls moving a live TUN tunnel back to a
   better strategy); `docs/client.md` no longer claims ranking by latency that
   did not happen.

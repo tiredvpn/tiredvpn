@@ -16,7 +16,7 @@ func orderedIDs(m *Manager) []string {
 }
 
 // setConfidence overrides the neutral confidence assigned at Register time so a
-// test can pin an exact score = Priority() - Confidence*10.
+// test can pin an exact score = Priority() - Confidence*confidenceWeight.
 func setConfidence(m *Manager, id string, conf float64) {
 	m.results[id].Confidence = conf
 }
@@ -189,8 +189,8 @@ func TestSortStrategiesLatencyBreaksTie(t *testing.T) {
 	m.Register(&mockStrategy{id: "fast", priority: 10})
 	setConfidence(m, "slow", 0.5)
 	setConfidence(m, "fast", 0.5)
-	m.results["slow"].AvgLatency = 800 * time.Millisecond
-	m.results["fast"].AvgLatency = 60 * time.Millisecond
+	m.results["slow"].ConnectLatency = 800 * time.Millisecond
+	m.results["fast"].ConnectLatency = 60 * time.Millisecond
 
 	m.sortStrategies()
 
@@ -205,8 +205,8 @@ func TestSortStrategiesLatencyDoesNotJumpPriority(t *testing.T) {
 	m.Register(&mockStrategy{id: "first", priority: 5})
 	setConfidence(m, "next", 0.5)
 	setConfidence(m, "first", 0.5)
-	m.results["first"].AvgLatency = 10 * time.Second
-	m.results["next"].AvgLatency = 20 * time.Millisecond
+	m.results["first"].ConnectLatency = 10 * time.Second
+	m.results["next"].ConnectLatency = 20 * time.Millisecond
 
 	m.sortStrategies()
 
@@ -226,5 +226,91 @@ func TestLatencyPenalty(t *testing.T) {
 		if got := latencyPenalty(tc.avg); math.Abs(got-tc.want) > 1e-9 {
 			t.Errorf("latencyPenalty(%v) = %v, want %v", tc.avg, got, tc.want)
 		}
+	}
+}
+
+// TestSlowFailureDoesNotReorderNeighbours: REALITY (5) after one failure and
+// with 400 ms Connect latency stays ahead of a healthy HTTP Polling (6).
+// Latency plus the confidence gap used to put polling first (4.44 vs 4.10).
+func TestSlowFailureDoesNotReorderNeighbours(t *testing.T) {
+	m := NewManager()
+	m.Register(&mockStrategy{id: "polling", priority: 6})
+	m.Register(&mockStrategy{id: "reality", priority: 5})
+	setConfidence(m, "reality", 0.95)
+	setConfidence(m, "polling", 0.95)
+	m.results["reality"].ConnectLatency = 400 * time.Millisecond
+
+	m.mu.Lock()
+	m.updateConfidence("reality", false)
+	m.sortStrategies()
+	m.mu.Unlock()
+
+	assertOrder(t, m, []string{"reality", "polling"})
+}
+
+// TestScansBeforeMatchesSortOrder: the upgrade check (ScansBefore) and the
+// scan order must agree, latency and the Android penalty included.
+func TestScansBeforeMatchesSortOrder(t *testing.T) {
+	m := NewManager()
+	m.androidMode = true
+	strats := []*mockStrategy{
+		{id: "reality", priority: 5},
+		{id: "polling", priority: 6},
+		{id: "stego", priority: 7},
+		{id: "seqovl", priority: 7},
+		{id: "quic", priority: 3},
+	}
+	for _, s := range strats {
+		m.Register(s)
+	}
+	setConfidence(m, "reality", 0.6)
+	setConfidence(m, "polling", 0.95)
+	setConfidence(m, "stego", 0.5)
+	setConfidence(m, "seqovl", 0.5)
+	m.results["reality"].ConnectLatency = 400 * time.Millisecond
+	m.results["stego"].ConnectLatency = 900 * time.Millisecond
+	m.results["seqovl"].ConnectLatency = 50 * time.Millisecond
+
+	m.mu.Lock()
+	m.sortStrategies()
+	m.mu.Unlock()
+
+	for i := 0; i < len(m.strategies)-1; i++ {
+		a, b := m.strategies[i], m.strategies[i+1]
+		if m.ScansBefore(b, a) {
+			t.Fatalf("scan order %v, but ScansBefore(%s, %s)", orderedIDs(m), b.ID(), a.ID())
+		}
+	}
+	assertOrder(t, m, []string{"reality", "polling", "seqovl", "stego", "quic"})
+}
+
+// TestConnectLatencyIgnoresProbesAndResetsOnNetworkChange: probes do not feed
+// the ranking latency, Connects do (EMA), and a network change clears it while
+// ResetStrategyBlocks keeps it.
+func TestConnectLatencyIgnoresProbesAndResetsOnNetworkChange(t *testing.T) {
+	m := NewManager()
+	m.Register(&mockStrategy{id: "a", priority: 5})
+
+	m.mu.Lock()
+	m.updateConfidenceStats("a", true, 5*time.Second)
+	if got := m.results["a"].ConnectLatency; got != 0 {
+		m.mu.Unlock()
+		t.Fatalf("probe set ConnectLatency to %v", got)
+	}
+	m.updateConfidenceWithLatency("a", true, 200*time.Millisecond)
+	m.updateConfidenceWithLatency("a", true, 100*time.Millisecond)
+	got := m.results["a"].ConnectLatency
+	m.mu.Unlock()
+	if want := 170 * time.Millisecond; got != want {
+		t.Fatalf("ConnectLatency %v, want %v", got, want)
+	}
+
+	m.ResetStrategyBlocks()
+	if m.results["a"].ConnectLatency == 0 {
+		t.Fatal("ResetStrategyBlocks cleared ConnectLatency")
+	}
+	m.ResetForNetworkChange()
+	if got := m.results["a"].ConnectLatency; got != 0 {
+		t.Fatalf("ConnectLatency %v after a network change, want 0", got)
 	}
 }

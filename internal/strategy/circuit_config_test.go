@@ -29,6 +29,20 @@ func TestCircuitConfig(t *testing.T) {
 	}
 }
 
+// TestCircuitThresholdBelowMinSamplesOpens: -circuit-threshold 2 opens the
+// breaker after two failures, not after the default MinSamples of five.
+func TestCircuitThresholdBelowMinSamplesOpens(t *testing.T) {
+	cb := NewCircuitBreakerManager(circuitConfig(2, 0)).Get("s")
+	cb.RecordFailure()
+	if !cb.CanTry() {
+		t.Fatal("breaker open after one failure with threshold 2")
+	}
+	cb.RecordFailure()
+	if cb.CanTry() {
+		t.Fatal("breaker still closed after two failures with threshold 2")
+	}
+}
+
 // TestManagerHonoursCircuitFlags: -circuit-threshold and -circuit-reset used to
 // be parsed and logged but never reached the breaker.
 func TestManagerHonoursCircuitFlags(t *testing.T) {

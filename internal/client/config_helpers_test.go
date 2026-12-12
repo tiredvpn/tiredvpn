@@ -329,3 +329,25 @@ func TestBuildManagerRejectsUnknownStrategy(t *testing.T) {
 		}
 	})
 }
+
+// TestBuildManagerPassesCircuitFlags: -circuit-threshold and -circuit-reset
+// reach the breakers of the manager the client actually builds.
+func TestBuildManagerPassesCircuitFlags(t *testing.T) {
+	cfg := &Config{ServerAddr: "127.0.0.1:995", CircuitThreshold: 7, CircuitResetTime: 45 * time.Second}
+	mgr, err := buildManager(cfg, "secret")
+	if err != nil {
+		t.Fatalf("buildManager: %v", err)
+	}
+	strats := mgr.GetOrderedStrategies()
+	if len(strats) == 0 {
+		t.Fatal("no strategies registered")
+	}
+	mgr.UpdateStrategyConfidence(strats[0].ID(), false)
+	st, ok := mgr.GetCircuitBreakerStats()[strats[0].ID()]
+	if !ok {
+		t.Fatalf("no breaker for %s", strats[0].ID())
+	}
+	if st.EffectiveThreshold != 7 || st.CurrentResetTimeout != 45*time.Second {
+		t.Fatalf("breaker threshold %d, reset %v; want 7, 45s", st.EffectiveThreshold, st.CurrentResetTimeout)
+	}
+}

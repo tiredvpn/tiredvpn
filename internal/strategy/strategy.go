@@ -77,6 +77,10 @@ type Result struct {
 	AvgLatency      time.Duration
 	LatencySum      time.Duration // for calculating average
 	LatencyCount    int64
+	// ConnectLatency is an EMA over full Connects only: a probe is a bare TCP
+	// connect and says nothing about the handshake. Orders the scan
+	// (latencyPenalty); cleared on a network change.
+	ConnectLatency time.Duration
 }
 
 // Manager manages multiple strategies and performs auto-fallback
@@ -1088,58 +1092,65 @@ func isUDPBasedStrategy(s Strategy) bool {
 // strategy that keeps failing out of the scan altogether.
 const confidenceWeight = 2.0
 
-// latencyPenalty is how many priority points a strategy's average latency costs
-// in the scan order: nothing up to latencyFree, then log2-scaled so every
-// doubling costs the same, capped at maxLatencyPenalty. The cap stays under one
-// priority point: latency alone reorders equal priorities, and only moves a
-// strategy past a neighbour together with a confidence gap.
-func latencyPenalty(avg time.Duration) float64 {
-	if avg <= latencyFree {
-		return 0
-	}
-	return min(maxLatencyPenalty, math.Log2(float64(avg)/float64(latencyFree))/3)
-}
-
 const (
-	latencyFree       = 100 * time.Millisecond
-	maxLatencyPenalty = 0.9
+	latencyFree = 100 * time.Millisecond
+	// latencyDoublingCost is how many doublings past latencyFree cost one point.
+	latencyDoublingCost = 3
+	maxLatencyPenalty   = 0.9
+	// connectLatencyAlpha weighs a new Connect latency in Result.ConnectLatency.
+	connectLatencyAlpha = 0.3
 )
 
-// sortStrategies sorts by priority and confidence
+// latencyPenalty is how many points a strategy's Connect latency costs among
+// strategies of the same priority: nothing up to latencyFree, then
+// log2-scaled so every doubling costs the same, capped at maxLatencyPenalty.
+func latencyPenalty(lat time.Duration) float64 {
+	if lat <= latencyFree {
+		return 0
+	}
+	return min(maxLatencyPenalty, math.Log2(float64(lat)/float64(latencyFree))/latencyDoublingCost)
+}
+
+// scanScoreLocked is priority minus weighted confidence plus the Android UDP
+// penalty. Lower is better. m.mu held.
+func (m *Manager) scanScoreLocked(s Strategy) float64 {
+	score := float64(s.Priority())
+	if r := m.results[s.ID()]; r != nil {
+		score -= r.Confidence * confidenceWeight
+	}
+	if m.androidMode && isUDPBasedStrategy(s) {
+		// Starts at 10 and drops by 5 per TCP timeout, so QUIC is tried after
+		// two TCP timeouts instead of after every TCP strategy (~20 s).
+		score += max(10-5*float64(m.consecutiveTCPTimeouts), 0)
+	}
+	return score
+}
+
+// scansBeforeLocked reports whether the full scan tries a before b. Latency
+// counts only between strategies of the same priority: together with a
+// confidence gap it would otherwise move a slow REALITY (5) behind HTTP
+// Polling (6) after one failure. m.mu held.
+func (m *Manager) scansBeforeLocked(a, b Strategy) bool {
+	sa, sb := m.scanScoreLocked(a), m.scanScoreLocked(b)
+	if a.Priority() == b.Priority() {
+		if r := m.results[a.ID()]; r != nil {
+			sa += latencyPenalty(r.ConnectLatency)
+		}
+		if r := m.results[b.ID()]; r != nil {
+			sb += latencyPenalty(r.ConnectLatency)
+		}
+	}
+	return sa < sb
+}
+
+// sortStrategies orders the scan by scansBeforeLocked. m.mu held.
 func (m *Manager) sortStrategies() {
-	// Simple bubble sort (small list)
+	// Bubble sort (small list): it only swaps adjacent pairs, so it stays
+	// well-defined even though the same-priority latency rule is not
+	// transitive across priorities.
 	for i := 0; i < len(m.strategies)-1; i++ {
 		for j := 0; j < len(m.strategies)-i-1; j++ {
-			s1, s2 := m.strategies[j], m.strategies[j+1]
-			r1, r2 := m.results[s1.ID()], m.results[s2.ID()]
-
-			// Compare by adjusted priority (priority - confidence bonus)
-			score1 := float64(s1.Priority()) - r1.Confidence*confidenceWeight + latencyPenalty(r1.AvgLatency)
-			score2 := float64(s2.Priority()) - r2.Confidence*confidenceWeight + latencyPenalty(r2.AvgLatency)
-
-			// Android mode: adaptive penalty for UDP/QUIC strategies
-			// Base penalty is 50, but decreases with each TCP timeout
-			// After tcpFailuresBeforeQUIC TCP timeouts, penalty becomes 0
-			if m.androidMode {
-				// Calculate adaptive penalty: starts at 10, decreases by 5 per TCP timeout
-				// 0 timeouts: +10, 1: +5, 2+: 0
-				// Reduced from 50 to avoid 4x TCP timeout delay (~20s) before trying QUIC
-				basePenalty := 10.0
-				penaltyReduction := float64(m.consecutiveTCPTimeouts) * 5.0
-				adaptivePenalty := basePenalty - penaltyReduction
-				if adaptivePenalty < 0 {
-					adaptivePenalty = 0
-				}
-
-				if isUDPBasedStrategy(s1) {
-					score1 += adaptivePenalty
-				}
-				if isUDPBasedStrategy(s2) {
-					score2 += adaptivePenalty
-				}
-			}
-
-			if score1 > score2 {
+			if m.scansBeforeLocked(m.strategies[j+1], m.strategies[j]) {
 				m.strategies[j], m.strategies[j+1] = m.strategies[j+1], m.strategies[j]
 			}
 		}
@@ -1363,6 +1374,13 @@ func (m *Manager) updateConfidence(id string, success bool) {
 // outcome in the circuit breaker exactly once.
 func (m *Manager) updateConfidenceWithLatency(id string, success bool, latency time.Duration) {
 	m.updateConfidenceStats(id, success, latency)
+	if r := m.results[id]; r != nil && success && latency > 0 {
+		if r.ConnectLatency == 0 {
+			r.ConnectLatency = latency
+		} else {
+			r.ConnectLatency = time.Duration(float64(r.ConnectLatency)*(1-connectLatencyAlpha) + float64(latency)*connectLatencyAlpha)
+		}
+	}
 	if success {
 		// Record success in circuit breaker (with RTT for adaptive thresholds)
 		if latency > 0 {
@@ -3639,6 +3657,8 @@ func NewDefaultManager(cfg DefaultManagerConfig) *Manager {
 	// once a dial can start.
 	m.setDefaultSecret(cfg.Secret)
 
+	// Replaces NewManager's default breakers; must run before anything
+	// registers or reads a breaker.
 	m.circuitBreakers = NewCircuitBreakerManager(circuitConfig(cfg.CircuitFailureThreshold, cfg.CircuitResetTimeout))
 
 	initManagerTransport(m, cfg)
@@ -4333,20 +4353,11 @@ func (m *Manager) UpgradeRank(s Strategy) float64 {
 	return rank
 }
 
-// ScanScore is the score the full scan orders strategies by (sortStrategies):
-// priority minus weighted confidence, plus the Android UDP penalty. Lower is
-// better.
-func (m *Manager) ScanScore(s Strategy) float64 {
+// ScansBefore reports whether the full scan (sortStrategies) tries a before b.
+func (m *Manager) ScansBefore(a, b Strategy) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	score := float64(s.Priority())
-	if r := m.results[s.ID()]; r != nil {
-		score -= r.Confidence * confidenceWeight
-	}
-	if m.androidMode && isUDPBasedStrategy(s) {
-		score += max(10-5*float64(m.consecutiveTCPTimeouts), 0)
-	}
-	return score
+	return m.scansBeforeLocked(a, b)
 }
 
 // UpgradeEligible reports whether a scan on addr would admit s right now: not
@@ -5043,6 +5054,10 @@ func (m *Manager) ResetForNetworkChange() {
 
 	log.Info("Network change detected - resetting all circuit breakers and confidences")
 	m.resetStrategyBlocksLocked()
+	// Latency measured on the old network; ResetStrategyBlocks keeps it.
+	for _, r := range m.results {
+		r.ConnectLatency = 0
+	}
 
 	// Storm state is tied to the old network - clear it after a network change.
 	m.stormDetector.Reset()

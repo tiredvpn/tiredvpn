@@ -266,38 +266,39 @@ loop is the defect. Treat this strategy as unavailable.
 Strategies are kept sorted by
 
 ```
-score = priority - confidence * 10      # lower is better
+score = priority - confidence * 2      # lower is better
 ```
 
 Confidence starts at 0.5 and moves as an exponential moving average (α = 0.3) of
 probe and connect outcomes, plus 0.1 if the strategy succeeded in the last five
 minutes, minus 0.15 per consecutive failure (capped at three), plus 0.1 recovery
 if it has been failing but unused for ten minutes. It is clamped to 0.05–0.95 so
-nothing is ever permanently excluded.
+nothing is ever permanently excluded. One failure moves a strategy by less than
+one priority point; two in a row can put it behind its neighbour.
 
-Latency is measured and averaged per strategy and shown in `-list`, but it does
-**not** enter the ordering. Neither does raw success rate — only the confidence
-EMA does.
+Between strategies of the **same priority** the score also gets a latency
+penalty: 0 up to 100 ms, then `log2(latency/100ms)/3`, capped at 0.9. The
+latency here is an EMA (α = 0.3) over full Connects only: probes are bare TCP
+connects and do not count. It is cleared on a network change. Between different
+priorities latency is ignored, so a slow REALITY never drops behind HTTP Polling
+because of latency. The `-list` output shows a separate all-time average that
+does include probes.
 
 In Android mode, UDP strategies take an additional penalty that starts at +10
 and drops by 5 per consecutive TCP timeout, reaching 0 after two. TCP is tried
 first; QUIC gets its turn once TCP has demonstrably failed.
+
+The live-tunnel upgrade (`-fallback`) uses the same comparison: it only moves
+the tunnel to a strategy the scan would try first.
 
 ### Probing
 
 `ProbeAll` fans out over every strategy with priority > 0 and probes the
 endpoint the selector has pinned — not the whole `[[servers]]` pool. Probes are
 deliberately shallow (most are a plain TCP connect), so a successful probe means
-reachable, not working. Probe results move confidence and latency, which affect
-ordering, but they never touch the circuit breaker: only a real Connect records
+reachable, not working. Probe results move confidence, which affects ordering,
+but they never touch the circuit breaker or the latency used for ordering: only a real Connect records
 success or failure there.
-
-### Ordering
-
-Strategies are sorted by `priority - 2*confidence + latency_penalty`. The
-penalty is 0 up to 100 ms average latency, then grows as `log2(avg/100ms)/3`
-and is capped at 0.9: on its own it reorders strategies of equal priority but
-cannot push one past a neighbour with a better priority.
 
 ### Circuit breakers
 
@@ -320,8 +321,10 @@ still shift.
 
 `-circuit-threshold` sets the consecutive-failure count (default 5) and
 `-circuit-reset` the first reset timeout (default 30s). A reset above 5m raises
-the backoff cap to the same value. The sample count and failure-rate conditions
-stay fixed. `-fallback=false` keeps a live TUN tunnel on its current strategy
+the backoff cap to the same value. A threshold below 5 lowers the sample minimum
+to the same number, so `-circuit-threshold 2` opens after two failures. The
+failure-rate condition stays fixed. Negative values for either flag are
+rejected at startup. `-fallback=false` keeps a live TUN tunnel on its current strategy
 instead of moving it back to a better one after a reprobe.
 
 ### Mid-session fallback

@@ -432,17 +432,17 @@ tiredvpn client \
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-reprobe-interval` | `5m` | How often to re-test all strategies |
-| `-circuit-threshold` | `5` | Consecutive failures before a strategy's circuit can open |
-| `-circuit-reset` | `30s` | First wait before an open circuit tries half-open; doubles on each re-open, capped at `max(5m, value)` |
+| `-circuit-threshold` | `5` | Consecutive failures before a strategy's circuit can open; must not be negative |
+| `-circuit-reset` | `30s` | First wait before an open circuit tries half-open; doubles on each re-open, capped at `max(5m, value)`; must not be negative |
 | `-fallback` | `true` | Move a live TUN tunnel back to a better strategy once a reprobe finds it working |
 
 The adaptive engine runs continuously in the background:
 1. Probes all available strategies in parallel. A probe is a reachability
    check (usually a TCP connect), not a handshake: it shapes ordering but never
    opens or closes a circuit breaker
-2. Ranks by priority, then by observed success rate; average latency above
-   100 ms adds a small penalty that breaks ties but never moves a strategy past
-   one with a better priority
+2. Ranks by priority minus confidence (an EMA of recent outcomes); between
+   strategies of the same priority, Connect latency above 100 ms adds a small
+   penalty. Latency never reorders strategies of different priority
 3. Uses the best strategy; monitors it with a circuit breaker
 4. On failure, falls back to the next-best; re-probes after `-reprobe-interval`
 
