@@ -66,6 +66,29 @@ func TestReprobeOffersAnUpgrade(t *testing.T) {
 	}
 }
 
+func TestUpgradeOfferUsesCurrentScanOrderForEqualRank(t *testing.T) {
+	noUpgradeDelay(t)
+	m := NewManager()
+	stego := &mockStrategy{id: "stego", priority: 7}
+	seqovl := &mockStrategy{id: "seqovl", priority: 7}
+	m.Register(stego)
+	m.Register(seqovl)
+	setConfidence(m, "stego", 0.925)
+	setConfidence(m, "seqovl", 0.7045)
+	m.results["stego"].ConnectLatency = 900 * time.Millisecond
+	m.results["seqovl"].ConnectLatency = 50 * time.Millisecond
+	m.sortStrategies()
+	assertOrder(t, m, []string{"seqovl", "stego"})
+	offers := newUpgradeOffers()
+	m.SetStrategyUpgradeCallback(offers.take)
+	// The probe snapshot still has the old order.
+	m.offerUpgrade([]Result{{Strategy: stego, Success: true}, {Strategy: seqovl, Success: true}})
+	got := offers.next(t)
+	if len(got) != 2 || got[0] != "seqovl" || got[1] != "stego" {
+		t.Fatalf("upgrade offered %v, want [seqovl stego]", got)
+	}
+}
+
 // TestFailedUpgradesBackOff: a strategy whose upgrade dial keeps failing - the
 // censor resets its handshake while its port answers the probe - must not be
 // retried on every tick. The first failure is free (a fault that was just
