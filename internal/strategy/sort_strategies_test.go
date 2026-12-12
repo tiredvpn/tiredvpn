@@ -197,14 +197,15 @@ func TestSortStrategiesLatencyBreaksTie(t *testing.T) {
 	assertOrder(t, m, []string{"fast", "slow"})
 }
 
-// TestSortStrategiesLatencyDoesNotJumpPriority: latency alone never moves a
-// strategy past one with a better priority.
+// TestSortStrategiesLatencyDoesNotJumpPriority: latency never moves a strategy
+// past one with a better priority, even with a confidence gap that leaves the
+// two less than the latency cap apart.
 func TestSortStrategiesLatencyDoesNotJumpPriority(t *testing.T) {
 	m := NewManager()
 	m.Register(&mockStrategy{id: "next", priority: 6})
 	m.Register(&mockStrategy{id: "first", priority: 5})
-	setConfidence(m, "next", 0.5)
-	setConfidence(m, "first", 0.5)
+	setConfidence(m, "next", 0.95)
+	setConfidence(m, "first", 0.6)
 	m.results["first"].ConnectLatency = 10 * time.Second
 	m.results["next"].ConnectLatency = 20 * time.Millisecond
 
@@ -249,7 +250,8 @@ func TestSlowFailureDoesNotReorderNeighbours(t *testing.T) {
 }
 
 // TestScansBeforeMatchesSortOrder: the upgrade check (ScansBefore) and the
-// scan order must agree, latency and the Android penalty included.
+// scan order must agree on every pair, latency and the Android penalty
+// included.
 func TestScansBeforeMatchesSortOrder(t *testing.T) {
 	m := NewManager()
 	m.androidMode = true
@@ -275,10 +277,11 @@ func TestScansBeforeMatchesSortOrder(t *testing.T) {
 	m.sortStrategies()
 	m.mu.Unlock()
 
-	for i := 0; i < len(m.strategies)-1; i++ {
-		a, b := m.strategies[i], m.strategies[i+1]
-		if m.ScansBefore(b, a) {
-			t.Fatalf("scan order %v, but ScansBefore(%s, %s)", orderedIDs(m), b.ID(), a.ID())
+	for i, a := range m.strategies {
+		for _, b := range m.strategies[i+1:] {
+			if !m.ScansBefore(a, b) || m.ScansBefore(b, a) {
+				t.Fatalf("scan order %v disagrees with ScansBefore on %s, %s", orderedIDs(m), a.ID(), b.ID())
+			}
 		}
 	}
 	assertOrder(t, m, []string{"reality", "polling", "seqovl", "stego", "quic"})
@@ -312,5 +315,80 @@ func TestConnectLatencyIgnoresProbesAndResetsOnNetworkChange(t *testing.T) {
 	m.ResetForNetworkChange()
 	if got := m.results["a"].ConnectLatency; got != 0 {
 		t.Fatalf("ConnectLatency %v after a network change, want 0", got)
+	}
+}
+
+func TestLatencyCannotCrossInterleavedPriority(t *testing.T) {
+	m := NewManager()
+	for _, s := range []*mockStrategy{
+		{id: "reality", priority: 5}, {id: "polling", priority: 6}, {id: "quic", priority: 5},
+	} {
+		m.Register(s)
+	}
+	setConfidence(m, "reality", 0.615)
+	setConfidence(m, "polling", 0.95)
+	setConfidence(m, "quic", 0.435)
+	m.results["reality"].ConnectLatency = 400 * time.Millisecond
+	m.sortStrategies()
+	assertOrder(t, m, []string{"reality", "polling", "quic"})
+}
+
+func TestScanOrderTiesAreIdempotent(t *testing.T) {
+	m := NewManager()
+	m.androidMode = true
+	m.consecutiveTCPTimeouts = 1
+	for _, s := range []*mockStrategy{
+		{id: "morph_a", priority: 10}, {id: "quic", priority: 5}, {id: "morph_b", priority: 10},
+	} {
+		m.Register(s)
+	}
+	setConfidence(m, "morph_a", 0.95)
+	setConfidence(m, "quic", 0.75)
+	setConfidence(m, "morph_b", 0.75)
+	m.results["morph_a"].ConnectLatency = 400 * time.Millisecond
+	m.sortStrategies()
+	want := orderedIDs(m)
+	for range 3 {
+		m.sortStrategies()
+		assertOrder(t, m, want)
+	}
+}
+
+// TestSortStrategiesIndependentOfInputOrder: confidence and latency that make
+// a pairwise "latency within a priority" comparison cyclic (seqovl < stego by
+// latency, stego < websocket by score, websocket < seqovl by score) must still
+// give one order whatever order the strategies were in before.
+func TestSortStrategiesIndependentOfInputOrder(t *testing.T) {
+	ids := []string{"stego", "seqovl", "websocket"}
+	prio := map[string]int{"stego": 7, "seqovl": 7, "websocket": 8}
+	perms := [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	want := []string{"stego", "websocket", "seqovl"}
+	for _, p := range perms {
+		m := NewManager()
+		for _, i := range p {
+			m.Register(&mockStrategy{id: ids[i], priority: prio[ids[i]]})
+		}
+		setConfidence(m, "stego", 0.75)
+		setConfidence(m, "seqovl", 0.435)
+		setConfidence(m, "websocket", 0.95)
+		m.results["stego"].ConnectLatency = 900 * time.Millisecond
+		m.results["seqovl"].ConnectLatency = 50 * time.Millisecond
+		m.results["websocket"].ConnectLatency = 50 * time.Millisecond
+		// Register sorts, so restore the exact permutation under test.
+		m.strategies = nil
+		for _, i := range p {
+			m.strategies = append(m.strategies, m.results[ids[i]].Strategy)
+		}
+		m.sortStrategies()
+		assertOrder(t, m, want)
+		for i, a := range m.strategies {
+			for _, b := range m.strategies[i+1:] {
+				if !m.ScansBefore(a, b) || m.ScansBefore(b, a) {
+					t.Fatalf("input %v: scan order %v disagrees on %s, %s", p, want, a.ID(), b.ID())
+				}
+			}
+		}
+		m.sortStrategies()
+		assertOrder(t, m, want)
 	}
 }

@@ -1126,35 +1126,42 @@ func (m *Manager) scanScoreLocked(s Strategy) float64 {
 	return score
 }
 
-// scansBeforeLocked reports whether the full scan tries a before b. Latency
-// counts only between strategies of the same priority: together with a
-// confidence gap it would otherwise move a slow REALITY (5) behind HTTP
-// Polling (6) after one failure. m.mu held.
-func (m *Manager) scansBeforeLocked(a, b Strategy) bool {
-	sa, sb := m.scanScoreLocked(a), m.scanScoreLocked(b)
-	if a.Priority() == b.Priority() {
-		if r := m.results[a.ID()]; r != nil {
-			sa += latencyPenalty(r.ConnectLatency)
+// scanOrderLocked sorts by base score, then by score plus latency within
+// contiguous runs of equal priority. Runs cannot cross another priority, so
+// latency cannot move REALITY behind HTTP Polling. Deterministic tie breakers
+// keep the result independent of input order and repeated sorts. m.mu held.
+func (m *Manager) scanOrderLocked(list []Strategy) []Strategy {
+	order := slices.Clone(list)
+	slices.SortFunc(order, func(a, b Strategy) int {
+		return cmp.Or(
+			cmp.Compare(m.scanScoreLocked(a), m.scanScoreLocked(b)),
+			cmp.Compare(a.Priority(), b.Priority()),
+			cmp.Compare(a.ID(), b.ID()),
+		)
+	})
+	withLatency := func(s Strategy) float64 {
+		score := m.scanScoreLocked(s)
+		if r := m.results[s.ID()]; r != nil {
+			score += latencyPenalty(r.ConnectLatency)
 		}
-		if r := m.results[b.ID()]; r != nil {
-			sb += latencyPenalty(r.ConnectLatency)
-		}
+		return score
 	}
-	return sa < sb
+	for start := 0; start < len(order); {
+		end := start + 1
+		for end < len(order) && order[end].Priority() == order[start].Priority() {
+			end++
+		}
+		slices.SortFunc(order[start:end], func(a, b Strategy) int {
+			return cmp.Or(cmp.Compare(withLatency(a), withLatency(b)), cmp.Compare(a.ID(), b.ID()))
+		})
+		start = end
+	}
+	return order
 }
 
-// sortStrategies orders the scan by scansBeforeLocked. m.mu held.
+// sortStrategies puts m.strategies in scan order. m.mu held.
 func (m *Manager) sortStrategies() {
-	// Bubble sort (small list): it only swaps adjacent pairs, so it stays
-	// well-defined even though the same-priority latency rule is not
-	// transitive across priorities.
-	for i := 0; i < len(m.strategies)-1; i++ {
-		for j := 0; j < len(m.strategies)-i-1; j++ {
-			if m.scansBeforeLocked(m.strategies[j+1], m.strategies[j]) {
-				m.strategies[j], m.strategies[j+1] = m.strategies[j+1], m.strategies[j]
-			}
-		}
-	}
+	m.strategies = m.scanOrderLocked(m.strategies)
 }
 
 // ForceStrategy keeps only matching strategy (by ID prefix)
@@ -2956,6 +2963,7 @@ func (m *Manager) connectWithRTTScan(ctx context.Context, target string, exclude
 				m.lastSuccessfulTime = time.Now()
 				m.consecutiveTCPTimeouts = 0 // Reset TCP timeout counter on success
 				m.updateConfidenceWithLatency(lastSuccessful.ID(), true, latency)
+				m.sortStrategies()
 				m.mu.Unlock()
 
 				optimizeTCPConn(conn)
@@ -4357,7 +4365,13 @@ func (m *Manager) UpgradeRank(s Strategy) float64 {
 func (m *Manager) ScansBefore(a, b Strategy) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.scansBeforeLocked(a, b)
+	order := m.scanOrderLocked(m.strategies)
+	ia := slices.IndexFunc(order, func(s Strategy) bool { return s.ID() == a.ID() })
+	ib := slices.IndexFunc(order, func(s Strategy) bool { return s.ID() == b.ID() })
+	if ia < 0 || ib < 0 {
+		return m.scanScoreLocked(a) < m.scanScoreLocked(b)
+	}
+	return ia < ib
 }
 
 // UpgradeEligible reports whether a scan on addr would admit s right now: not
@@ -4439,12 +4453,28 @@ func (m *Manager) offerUpgrade(results []Result) {
 		}
 		cands = append(cands, s)
 	}
+	// Probe results retain the pre-probe order. Use the current full scan
+	// order as the tie breaker, not that stale snapshot. Sort while holding
+	// m.mu so the Android penalty and scan positions form one snapshot.
+	positions := make(map[string]int, len(m.strategies))
+	for i, s := range m.scanOrderLocked(m.strategies) {
+		positions[s.ID()] = i
+	}
+	rank := func(s Strategy) float64 {
+		r := float64(s.Priority())
+		if m.androidMode && isUDPBasedStrategy(s) {
+			r += max(10-5*float64(m.consecutiveTCPTimeouts), 0)
+		}
+		return r
+	}
+	slices.SortFunc(cands, func(a, b Strategy) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(positions[a.ID()], positions[b.ID()]), cmp.Compare(a.ID(), b.ID()))
+	})
 	m.mu.Unlock()
 
 	if len(cands) == 0 {
 		return
 	}
-	slices.SortStableFunc(cands, func(a, b Strategy) int { return cmp.Compare(m.UpgradeRank(a), m.UpgradeRank(b)) })
 	delay := upgradeDelay()
 	go func() {
 		defer func() {
