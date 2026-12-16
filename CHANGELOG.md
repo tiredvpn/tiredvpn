@@ -9,6 +9,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Server: donor CCS table re-measured on 2026-11-29.** All 13 donors were
+  probed again from a direct path; every limit and timeout matches the
+  2026-08-25 run, so the server's behaviour does not change. The github.com
+  family is now measured direct instead of through a temporary route bypass.
+  `TestCCSTableIsFresh` passes again; it fails CI again from 2027-02-27.
+
 - **Deps: golang.org/x/crypto 0.58.0 -> 0.59.0, golang.org/x/sys -> 0.62.0.**
   x/crypto 0.59.0 quotes peer-controlled strings in ssh error messages and
   fails `OpenChannel` when the connection is lost.
