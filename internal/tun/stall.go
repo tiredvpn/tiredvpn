@@ -203,7 +203,15 @@ func (t *flowTable) up(pkt []byte, now time.Time) {
 		return
 	}
 	seg, ok := parseTCPSegment(pkt)
-	if ok && seg.syn && !seg.rst {
+	if ok && seg.rst {
+		key := flowKey{local: seg.src, remote: seg.dst}
+		t.mu.Lock()
+		delete(t.syn, key)
+		delete(t.flows, key)
+		t.mu.Unlock()
+		return
+	}
+	if ok && seg.syn {
 		t.trackOpen(flowKey{local: seg.src, remote: seg.dst}, now)
 		return
 	}
@@ -351,8 +359,9 @@ func (m *stallMonitor) suspect(sessionAge time.Duration) (stalledFlow, bool) {
 	if sessionAge < m.threshold {
 		return stalledFlow{}, false
 	}
-	if age := m.widespread(); age > 0 {
-		return stalledFlow{group: true, stall: age}, true
+	observed := m.now()
+	if age := m.widespreadAt(observed); age > 0 {
+		return stalledFlow{group: true, since: observed, stall: age}, true
 	}
 	key, since, ok := m.flows.oldestPending()
 	if !ok {
@@ -376,7 +385,7 @@ type stalledFlow struct {
 // session that works.
 func (m *stallMonitor) unanswered(f stalledFlow) bool {
 	if f.group {
-		return m.widespread() > 0
+		return m.widespreadAt(f.since) > 0
 	}
 	return m.flows.stillPending(f.key, f.since)
 }

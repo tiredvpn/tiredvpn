@@ -20,7 +20,8 @@ func (t *flowTable) trackOpen(key flowKey, now time.Time) {
 	if t.syn == nil {
 		t.syn = make(map[flowKey]time.Time)
 	}
-	if _, ok := t.syn[key]; !ok && len(t.syn) < stallMaxFlows {
+	since, exists := t.syn[key]
+	if (exists && since.Before(t.lastTCP)) || (!exists && len(t.syn) < stallMaxFlows) {
 		t.syn[key] = now
 	}
 }
@@ -28,8 +29,13 @@ func (t *flowTable) trackOpen(key flowKey, now time.Time) {
 // A server echo proves control liveness only. Require silence across distinct
 // networks, not parallel requests to one host. Ignore pre-recovery evidence.
 func (m *stallMonitor) widespread() time.Duration {
+	return m.widespreadAt(m.now())
+}
+
+// Recheck at the original observation time so confirmation latency cannot
+// age a group out. Replies and cancellations still invalidate the evidence.
+func (m *stallMonitor) widespreadAt(now time.Time) time.Duration {
 	t := m.flows
-	now := m.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	peers := make(map[netip.Prefix]bool)
