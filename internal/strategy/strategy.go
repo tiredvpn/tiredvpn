@@ -4436,14 +4436,17 @@ func (m *Manager) recordUpgradeResultLocked(id string, ok bool) {
 		delete(m.upgradeSkip, id)
 		return
 	}
-	m.upgradeFails[id]++
-	if n := m.upgradeFails[id]; n >= 2 {
+	// Bound the shift before evaluating it. A long outage used to turn
+	// the skip negative at failure 33 on 32-bit hosts, 65 on 64-bit.
+	const saturated = 5 // delays: 0, 1, 2, 4, upgradeMaxSkip (6)
+	n := min(m.upgradeFails[id]+1, saturated)
+	m.upgradeFails[id] = n
+	if n >= 2 {
 		m.upgradeSkip[id] = min(1<<(n-2), upgradeMaxSkip)
 	}
 }
 
-// UpgradeFailures reports how many upgrades to id have failed in a row, for
-// logs and tests.
+// UpgradeFailures reports consecutive failures, capped at five (full backoff).
 func (m *Manager) UpgradeFailures(id string) int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
