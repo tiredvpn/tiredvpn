@@ -224,8 +224,8 @@ type Manager struct {
 	// strategy's consecutive failed upgrade dials and upgradeSkip how many more
 	// reprobes it sits out. Guarded by m.mu.
 	upgradeCallback func([]Strategy)
-	upgradeFails    map[string]int
-	upgradeSkip     map[string]int
+	upgradeFails    map[upgradeKey]int
+	upgradeSkip     map[upgradeKey]int
 
 	// Android mode - deprioritize QUIC/UDP strategies
 	androidMode bool
@@ -4367,11 +4367,10 @@ func (m *Manager) offerUpgrade(results []Result) {
 
 	// The reprobe ran against the pinned server, and the tunnel rides it.
 	var routeSkip, swallowSkip map[string]bool
-	if sel := m.selector(); sel != nil {
-		if cand, ok := sel.Current(); ok {
-			routeSkip = m.routeSkip(cand.Addr)
-			swallowSkip = m.swallowSkip(cand.Addr)
-		}
+	cand, pinned := m.CurrentCandidate()
+	if pinned {
+		routeSkip = m.routeSkip(cand.Addr)
+		swallowSkip = m.swallowSkip(cand.Addr)
 	}
 
 	m.mu.Lock()
@@ -4390,8 +4389,9 @@ func (m *Manager) offerUpgrade(results []Result) {
 			continue
 		}
 		id := s.ID()
-		if n := m.upgradeSkip[id]; n > 0 {
-			m.upgradeSkip[id] = n - 1 // one more reprobe sat out
+		key := upgradeKey{id, cand.Addr}
+		if n := m.upgradeSkip[key]; n > 0 {
+			m.upgradeSkip[key] = n - 1 // one more reprobe sat out
 			continue
 		}
 		if !r.Success || s.Priority() <= 0 {
@@ -4421,15 +4421,20 @@ func (m *Manager) offerUpgrade(results []Result) {
 		case <-m.lifeCtx.Done():
 			return
 		}
+		if current, ok := m.CurrentCandidate(); ok != pinned || current.Addr != cand.Addr {
+			return // the delayed probe evidence belongs to a different endpoint
+		}
 		cb(cands)
 	}()
 }
 
+type upgradeKey struct{ strategy, addr string }
+
 // recordUpgradeResultLocked books one upgrade of id. Caller holds m.mu.
-func (m *Manager) recordUpgradeResultLocked(id string, ok bool) {
+func (m *Manager) recordUpgradeResultLocked(id upgradeKey, ok bool) {
 	if m.upgradeFails == nil {
-		m.upgradeFails = make(map[string]int)
-		m.upgradeSkip = make(map[string]int)
+		m.upgradeFails = make(map[upgradeKey]int)
+		m.upgradeSkip = make(map[upgradeKey]int)
 	}
 	if ok {
 		delete(m.upgradeFails, id)
@@ -4450,7 +4455,13 @@ func (m *Manager) recordUpgradeResultLocked(id string, ok bool) {
 func (m *Manager) UpgradeFailures(id string) int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.upgradeFails[id]
+	var worst int
+	for key, n := range m.upgradeFails {
+		if key.strategy == id {
+			worst = max(worst, n)
+		}
+	}
+	return worst
 }
 
 // UpgradeOutcome books how an upgrade to s ended after its dial: ok once the
@@ -4458,10 +4469,10 @@ func (m *Manager) UpgradeFailures(id string) int {
 // handshake failed, the session was rejected, or it died before proving
 // itself. Only a confirmed upgrade makes s the fast-reconnect strategy; until
 // then a reconnect goes back the way the tunnel came.
-func (m *Manager) UpgradeOutcome(s Strategy, ok bool) {
+func (m *Manager) UpgradeOutcome(s Strategy, addr string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.recordUpgradeResultLocked(s.ID(), ok)
+	m.recordUpgradeResultLocked(upgradeKey{s.ID(), addr}, ok)
 	if !ok {
 		m.updateConfidenceStats(s.ID(), false, 0)
 		return
@@ -4495,7 +4506,7 @@ func (m *Manager) ConnectStrategy(ctx context.Context, s Strategy, cand endpoint
 
 	if err != nil {
 		m.mu.Lock()
-		m.recordUpgradeResultLocked(s.ID(), false)
+		m.recordUpgradeResultLocked(upgradeKey{s.ID(), cand.Addr}, false)
 		m.updateConfidenceStats(s.ID(), false, 0)
 		if isTimeoutError(err) {
 			m.circuitBreakers.RecordTimeout(s.ID())

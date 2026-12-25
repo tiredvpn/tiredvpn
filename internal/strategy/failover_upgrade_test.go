@@ -86,7 +86,7 @@ func TestFailedUpgradesBackOff(t *testing.T) {
 	}
 	fail := func() {
 		m.mu.Lock()
-		m.recordUpgradeResultLocked("reality", false)
+		m.recordUpgradeResultLocked(upgradeKey{"reality", live.addr}, false)
 		m.mu.Unlock()
 	}
 
@@ -112,7 +112,7 @@ func TestFailedUpgradesBackOff(t *testing.T) {
 
 	// One success clears the slate.
 	m.mu.Lock()
-	m.recordUpgradeResultLocked("reality", true)
+	m.recordUpgradeResultLocked(upgradeKey{"reality", live.addr}, true)
 	m.mu.Unlock()
 	if !offered() {
 		t.Fatal("a successful upgrade did not clear the backoff")
@@ -147,7 +147,7 @@ func TestConnectStrategyDialsTheSessionEndpointAndWaits(t *testing.T) {
 	if last == reality {
 		t.Fatal("a dial alone made the strategy the fast-reconnect one; only a confirmed upgrade may")
 	}
-	m.UpgradeOutcome(reality, true)
+	m.UpgradeOutcome(reality, cand.Addr, true)
 	m.mu.RLock()
 	last = m.lastSuccessfulStrategy
 	m.mu.RUnlock()

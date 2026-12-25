@@ -2281,7 +2281,7 @@ func (v *VPNClient) readFromServer() {
 		if pktLen == 0 {
 			log.Debug("Received keepalive from server")
 			v.keepaliveEchoes.Add(1)
-			v.noteDownlink(false)
+			v.noteDownlink(conn, false)
 			continue
 		}
 
@@ -2377,7 +2377,7 @@ func (v *VPNClient) readFromServer() {
 		}
 
 		flows.down(actualBuf, time.Now())
-		v.noteDownlink(true)
+		v.noteDownlink(conn, true)
 
 		atomic.AddInt64(&v.packetsDown, 1)
 		atomic.AddInt64(&v.bytesDown, int64(pktLen))
@@ -2394,20 +2394,25 @@ func (v *VPNClient) readFromServer() {
 // data is whether it was a packet for the TUN rather than a keepalive echo:
 // lastData, which Stop books a session as useful by, is stamped under the
 // same lock (P3-8 of the round-7 review).
-func (v *VPNClient) noteDownlink(data bool) {
+func (v *VPNClient) noteDownlink(conn net.Conn, data bool) {
 	now := time.Now()
 	v.mu.Lock()
+	if conn != v.conn {
+		v.mu.Unlock()
+		return
+	}
 	v.lastRx = now
 	if data {
 		v.lastData = now
 	}
 	var confirmed strategy.Strategy
-	if v.upgradePending != nil && now.Sub(v.connectedAt) >= deadSessionMax {
+	addr := v.sessionCand.Addr
+	if data && v.upgradePending != nil && now.Sub(v.connectedAt) >= deadSessionMax {
 		confirmed, v.upgradePending = v.upgradePending, nil
 	}
 	v.mu.Unlock()
 	if confirmed != nil && v.manager != nil {
-		v.manager.UpgradeOutcome(confirmed, true)
+		v.manager.UpgradeOutcome(confirmed, addr, true)
 		log.Info("Strategy upgrade to %s confirmed: the session has carried traffic for %v", confirmed.Name(), deadSessionMax)
 	}
 }
@@ -2540,7 +2545,7 @@ func (v *VPNClient) handshakeUpgrade(oldConn, conn net.Conn, cur, next strategy.
 	if err != nil {
 		v.sessionMu.Unlock()
 		_ = closeNow(conn)
-		v.manager.UpgradeOutcome(next, false)
+		v.manager.UpgradeOutcome(next, cand.Addr, false)
 		if errors.Is(err, errHandshakeNotSent) || errors.Is(err, errHandshakeRefused) {
 			log.Info("Strategy upgrade: %s handshake failed (%v), staying on %s", next.Name(), err, cur.Name())
 			return
@@ -2582,7 +2587,7 @@ func (v *VPNClient) handshakeUpgrade(oldConn, conn net.Conn, cur, next strategy.
 		// from the old one (an exit older than the credential lease), so the
 		// old session still stands.
 		_ = closeNow(tunnelConn)
-		v.manager.UpgradeOutcome(next, false)
+		v.manager.UpgradeOutcome(next, cand.Addr, false)
 		// It will answer the same way every time; stop spending a dial and a
 		// handshake per reprobe cycle on it.
 		v.mu.Lock()
@@ -2598,7 +2603,7 @@ func (v *VPNClient) handshakeUpgrade(oldConn, conn net.Conn, cur, next strategy.
 		// tunnel is lost, and keeping the old conn would only wait out the
 		// read deadline on a dead session.
 		_ = closeNow(tunnelConn)
-		v.manager.UpgradeOutcome(next, false)
+		v.manager.UpgradeOutcome(next, cand.Addr, false)
 		v.connLost(oldConn, "strategy upgrade", errUpgradeRejected)
 	}
 }
@@ -2704,7 +2709,7 @@ func (v *VPNClient) disconnect(conn net.Conn, reason string, err error) {
 	if pendingUpgrade != nil && v.manager != nil {
 		// The upgraded session ended before it had carried traffic for
 		// sessionUsefulMin: the upgrade failed, whatever the dial said.
-		v.manager.UpgradeOutcome(pendingUpgrade, false)
+		v.manager.UpgradeOutcome(pendingUpgrade, sessionCand.Addr, false)
 	}
 
 	// Update strategy confidence and feed the storm detector. A session that
