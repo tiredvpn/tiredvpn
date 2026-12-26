@@ -155,6 +155,8 @@ type flowTable struct {
 	mu        sync.Mutex
 	flows     map[flowKey]*flowState
 	evictions int // full scans for room, for tests
+	syn       map[flowKey]time.Time
+	lastTCP   time.Time
 }
 
 func newFlowTable() *flowTable {
@@ -174,6 +176,8 @@ func (t *flowTable) down(pkt []byte, now time.Time) {
 	key := flowKey{local: seg.dst, remote: seg.src}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	delete(t.syn, key)
+	t.lastTCP = now
 	if t.flows == nil {
 		t.flows = make(map[flowKey]*flowState)
 	}
@@ -199,7 +203,19 @@ func (t *flowTable) up(pkt []byte, now time.Time) {
 		return
 	}
 	seg, ok := parseTCPSegment(pkt)
-	if !ok || seg.syn || seg.rst || (seg.payload == 0 && !seg.fin) {
+	if ok && seg.rst {
+		key := flowKey{local: seg.src, remote: seg.dst}
+		t.mu.Lock()
+		delete(t.syn, key)
+		delete(t.flows, key)
+		t.mu.Unlock()
+		return
+	}
+	if ok && seg.syn {
+		t.trackOpen(flowKey{local: seg.src, remote: seg.dst}, now)
+		return
+	}
+	if !ok || seg.rst || (seg.payload == 0 && !seg.fin) {
 		return
 	}
 	key := flowKey{local: seg.src, remote: seg.dst}
@@ -255,6 +271,8 @@ func (t *flowTable) evictLocked(now time.Time) {
 func (t *flowTable) reset() {
 	t.mu.Lock()
 	clear(t.flows)
+	clear(t.syn)
+	t.lastTCP = time.Time{}
 	t.mu.Unlock()
 }
 
@@ -341,6 +359,10 @@ func (m *stallMonitor) suspect(sessionAge time.Duration) (stalledFlow, bool) {
 	if sessionAge < m.threshold {
 		return stalledFlow{}, false
 	}
+	observed := m.now()
+	if age := m.widespreadAt(observed); age > 0 {
+		return stalledFlow{group: true, since: observed, stall: age}, true
+	}
 	key, since, ok := m.flows.oldestPending()
 	if !ok {
 		return stalledFlow{}, false
@@ -351,6 +373,7 @@ func (m *stallMonitor) suspect(sessionAge time.Duration) (stalledFlow, bool) {
 
 // stalledFlow is the flow a suspicion is about.
 type stalledFlow struct {
+	group bool
 	key   flowKey
 	since time.Time
 	stall time.Duration
@@ -361,6 +384,9 @@ type stalledFlow struct {
 // confirmation - its packet queued behind a downlink burst - would end a
 // session that works.
 func (m *stallMonitor) unanswered(f stalledFlow) bool {
+	if f.group {
+		return m.widespreadAt(f.since) > 0
+	}
 	return m.flows.stillPending(f.key, f.since)
 }
 
@@ -559,7 +585,7 @@ func (v *VPNClient) watchStalls() {
 			holdUntil = time.Now().Add(mon.threshold)
 			continue
 		}
-		if alive {
+		if alive && !suspect.group {
 			log.Info("Session alive: a keepalive echoed (%d sent); the stalled flow's peer is slow or gone, not the tunnel", sent)
 			continue
 		}
@@ -575,14 +601,14 @@ func (v *VPNClient) watchStalls() {
 			// Not acting, and not judging: the session is looked at again
 			// when verdicts are acted on again - it may still be the useless
 			// one then - and no keepalive goes out to confirm in between.
-			log.Warn("Session degraded: flow stalled %v, keepalive echo 0/%d (strategy=%s) - not acting until %s, %d verdicts within %v already",
-				stall.Round(time.Millisecond), sent, name, until.Format(time.TimeOnly), stallVerdictMax, stallVerdictWindow)
+			log.Warn("Session degraded: flow stalled %v, %s (strategy=%s) - not acting until %s, %d verdicts within %v already",
+				stall.Round(time.Millisecond), suspect.evidence(alive, sent), name, until.Format(time.TimeOnly), stallVerdictMax, stallVerdictWindow)
 			holdUntil = until
 			continue
 		}
 		judged = conn
-		log.Warn("Session degraded: flow stalled %v, keepalive echo 0/%d (strategy=%s, session=%s, last downlink %s ago)",
-			stall.Round(time.Millisecond), sent, name, sinceOrUnknown(connectedAt), sinceOrUnknown(lastRx))
+		log.Warn("Session degraded: flow stalled %v, %s (strategy=%s, session=%s, last downlink %s ago)",
+			stall.Round(time.Millisecond), suspect.evidence(alive, sent), name, sinceOrUnknown(connectedAt), sinceOrUnknown(lastRx))
 		v.connLost(conn, "session degraded", &sessionDegradedError{stall: stall})
 	}
 }
@@ -724,7 +750,7 @@ func (r *tunRelay) watchStalls() {
 			holdUntil = time.Now().Add(mon.threshold)
 			continue
 		}
-		if alive || r.ownerStopped() {
+		if (alive && !suspect.group) || r.ownerStopped() {
 			if alive {
 				log.Info("TUN relay: a keepalive echoed (%d sent); the stalled flow's peer is slow or gone, not the tunnel", sent)
 			}
@@ -735,13 +761,13 @@ func (r *tunRelay) watchStalls() {
 			continue
 		}
 		if ok, until := stallVerdicts().allow(time.Now()); !ok {
-			log.Warn("Session degraded: flow stalled %v, keepalive echo 0/%d - not acting until %s, %d verdicts within %v already",
-				stall.Round(time.Millisecond), sent, until.Format(time.TimeOnly), stallVerdictMax, stallVerdictWindow)
+			log.Warn("Session degraded: flow stalled %v, %s - not acting until %s, %d verdicts within %v already",
+				stall.Round(time.Millisecond), suspect.evidence(alive, sent), until.Format(time.TimeOnly), stallVerdictMax, stallVerdictWindow)
 			holdUntil = until
 			continue
 		}
-		log.Warn("Session degraded: flow stalled %v, keepalive echo 0/%d (session=%s, last activity %s ago)",
-			stall.Round(time.Millisecond), sent, sinceOrUnknown(r.startedAt), r.idleDuration().Round(time.Millisecond))
+		log.Warn("Session degraded: flow stalled %v, %s (session=%s, last activity %s ago)",
+			stall.Round(time.Millisecond), suspect.evidence(alive, sent), sinceOrUnknown(r.startedAt), r.idleDuration().Round(time.Millisecond))
 		r.degraded.Store(&sessionDegradedError{stall: stall})
 		r.serverConn.Close()
 		return

@@ -559,7 +559,18 @@ func (c *HTTPPollingConn) pollBy(deadline time.Time) (ok bool, moved bool) {
 
 	// Do request with ack sequence. The auth token is derived inside doRequest,
 	// bound to the exporter of the TLS session the request actually rides (S22).
+	started := time.Now()
 	resp, err := c.doRequest(ctx, sendData, ackSeq)
+	elapsed := time.Since(started)
+	if log.DebugEnabled() {
+		c.sendLock.Lock()
+		queued := c.sendBuf.Len()
+		c.sendLock.Unlock()
+		c.recvLock.Lock()
+		unread := c.recvBuf.Len()
+		c.recvLock.Unlock()
+		log.Debug("HTTP Polling: request=%v ok=%t attempted=%d response=%d queued=%d unread=%d delivered_up=%d", elapsed, err == nil, len(sendData), len(resp), queued, unread, c.uplinkSent.Load())
+	}
 	c.pollFailing.Store(err != nil)
 	if err != nil {
 		log.Debug("HTTP Polling: poll error: %v", err)

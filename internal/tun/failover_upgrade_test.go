@@ -229,8 +229,8 @@ func runReader(t *testing.T, v *VPNClient) {
 
 // TestUpgradeIsConfirmedOnlyByAUsefulSession is P1-3 of the PR #126 review: an
 // upgrade that dialled was booked as a success there and then. Now it is
-// pending until the new session has carried traffic for sessionUsefulMin; a
-// keepalive from the exit past that line confirms it.
+// pending until the new session delivers data past deadSessionMax.
+// A keepalive from the exit past that line does not confirm it.
 func TestUpgradeIsConfirmedOnlyByAUsefulSession(t *testing.T) {
 	keepalive := make(chan struct{})
 	better := &exitStrategy{id: "reality", priority: 5, t: t, onHandshake: answer(func(srv net.Conn) {
@@ -255,7 +255,7 @@ func TestUpgradeIsConfirmedOnlyByAUsefulSession(t *testing.T) {
 	v.mu.Lock()
 	v.connectedAt = time.Now().Add(-sessionUsefulMin - 5*time.Second)
 	v.mu.Unlock()
-	v.noteDownlink(true)
+	v.noteDownlink(v.conn, true)
 	if got := v.manager.GetLastConnectionInfo().StrategyID; got == "reality" {
 		t.Fatal("confirmed between the 20 s and 40 s lines, where the same session would still count as dead")
 	}
@@ -267,11 +267,19 @@ func TestUpgradeIsConfirmedOnlyByAUsefulSession(t *testing.T) {
 	close(keepalive)
 
 	deadline := time.Now().Add(2 * time.Second)
-	for v.manager.GetLastConnectionInfo().StrategyID != "reality" {
+	for v.keepaliveEchoes.Load() == 0 {
 		if time.Now().After(deadline) {
-			t.Fatal("downlink past sessionUsefulMin did not confirm the upgrade")
+			t.Fatal("keepalive not received")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	v.noteDownlink(v.conn, false)
+	if v.manager.GetLastConnectionInfo().StrategyID == "reality" {
+		t.Fatal("control traffic confirmed the upgrade")
+	}
+	v.noteDownlink(v.conn, true)
+	if v.manager.GetLastConnectionInfo().StrategyID != "reality" {
+		t.Fatal("data past deadSessionMax did not confirm the upgrade")
 	}
 }
 
