@@ -274,7 +274,7 @@ the rest of this block requires the adaptive strategy manager to be running.
 | `tiredvpn_local_strategy_confidence` | gauge | `id` | Confidence score, 0.0-1.0 |
 | `tiredvpn_local_strategy_success_total` | counter | `id` | Successful connections per strategy |
 | `tiredvpn_local_strategy_failure_total` | counter | `id` | Failed connections per strategy |
-| `tiredvpn_local_strategy_latency_seconds` | gauge | `id` | Average connection latency (genuinely seconds) |
+| `tiredvpn_local_strategy_latency_seconds` | gauge | `id` | All-time average of probe and connect latency (genuinely seconds); not reset on network change and not what ordering uses |
 | `tiredvpn_local_strategy_switch_total` | counter | `from`, `to` | Strategy switches |
 | `tiredvpn_local_strategy_selection_reason` | counter | `reason` | Why a strategy was picked |
 | `tiredvpn_local_protocol_overhead_bytes` | gauge | `strategy_id` | Protocol overhead per strategy |

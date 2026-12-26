@@ -416,11 +416,11 @@ ADAPTIVE STRATEGY:
   -reprobe-interval duration
         How often to re-probe strategies (default 5m0s)
   -circuit-threshold int
-        Failures before circuit opens (default 3)
+        Consecutive failures before a strategy's circuit can open (default 5)
   -circuit-reset duration
-        Time before circuit tries half-open (default 5m0s)
+        Initial wait before an open circuit tries half-open; doubles on each re-open up to max(5m, this) (default 30s)
   -fallback
-        Enable mid-session fallback to other strategies (default true)
+        Move a live TUN tunnel back to a better strategy once a reprobe finds it working (default true)
 
 TRAFFIC SHAPING (morph strategies):
   -shaper string
@@ -726,8 +726,8 @@ func runClient(args []string) {
 
 	// Adaptive strategy flags
 	reprobeInterval := fs.Duration("reprobe-interval", 5*time.Minute, "How often to re-probe strategies")
-	fs.IntVar(&cfg.CircuitThreshold, "circuit-threshold", 3, "Failures before circuit opens")
-	circuitResetTime := fs.Duration("circuit-reset", 5*time.Minute, "Time before circuit tries half-open")
+	fs.IntVar(&cfg.CircuitThreshold, "circuit-threshold", 5, "Consecutive failures before a strategy's circuit can open")
+	circuitResetTime := fs.Duration("circuit-reset", 30*time.Second, "Initial wait before an open circuit tries half-open; doubles on each re-open up to max(5m, this)")
 	fs.BoolVar(&cfg.EnableFallback, "fallback", true, "Move a live TUN tunnel back to a better strategy, make-before-break, once a periodic reprobe finds it working")
 
 	// QUIC transport flags
@@ -794,6 +794,14 @@ func runClient(args []string) {
 	// Validate MTU after TOML resolution so a TOML-supplied value is checked too.
 	if cfg.TunMTU < 1280 || cfg.TunMTU > 9000 {
 		fmt.Printf("Error: -tun-mtu must be between 1280 and 9000, got %d\n", cfg.TunMTU)
+		os.Exit(1)
+	}
+	if cfg.CircuitThreshold < 0 {
+		fmt.Printf("Error: -circuit-threshold must not be negative, got %d\n", cfg.CircuitThreshold)
+		os.Exit(1)
+	}
+	if cfg.CircuitResetTime < 0 {
+		fmt.Printf("Error: -circuit-reset must not be negative, got %v\n", cfg.CircuitResetTime)
 		os.Exit(1)
 	}
 

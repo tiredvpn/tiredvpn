@@ -64,11 +64,11 @@ func TestApplyAdaptiveDefaults(t *testing.T) {
 		if cfg.ReprobeInterval != 5*time.Minute {
 			t.Errorf("ReprobeInterval = %v, want 5m", cfg.ReprobeInterval)
 		}
-		if cfg.CircuitThreshold != 3 {
-			t.Errorf("CircuitThreshold = %d, want 3", cfg.CircuitThreshold)
+		if cfg.CircuitThreshold != 5 {
+			t.Errorf("CircuitThreshold = %d, want 5", cfg.CircuitThreshold)
 		}
-		if cfg.CircuitResetTime != 5*time.Minute {
-			t.Errorf("CircuitResetTime = %v, want 5m", cfg.CircuitResetTime)
+		if cfg.CircuitResetTime != 30*time.Second {
+			t.Errorf("CircuitResetTime = %v, want 30s", cfg.CircuitResetTime)
 		}
 	})
 
@@ -328,4 +328,26 @@ func TestBuildManagerRejectsUnknownStrategy(t *testing.T) {
 			t.Fatal("buildManager returned a nil manager with no error")
 		}
 	})
+}
+
+// TestBuildManagerPassesCircuitFlags: -circuit-threshold and -circuit-reset
+// reach the breakers of the manager the client actually builds.
+func TestBuildManagerPassesCircuitFlags(t *testing.T) {
+	cfg := &Config{ServerAddr: "127.0.0.1:995", CircuitThreshold: 7, CircuitResetTime: 45 * time.Second}
+	mgr, err := buildManager(cfg, "secret")
+	if err != nil {
+		t.Fatalf("buildManager: %v", err)
+	}
+	strats := mgr.GetOrderedStrategies()
+	if len(strats) == 0 {
+		t.Fatal("no strategies registered")
+	}
+	mgr.UpdateStrategyConfidence(strats[0].ID(), false)
+	st, ok := mgr.GetCircuitBreakerStats()[strats[0].ID()]
+	if !ok {
+		t.Fatalf("no breaker for %s", strats[0].ID())
+	}
+	if st.EffectiveThreshold != 7 || st.CurrentResetTimeout != 45*time.Second {
+		t.Fatalf("breaker threshold %d, reset %v; want 7, 45s", st.EffectiveThreshold, st.CurrentResetTimeout)
+	}
 }

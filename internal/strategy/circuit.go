@@ -700,6 +700,24 @@ func (cb *CircuitBreaker) setNetworkDown(down bool) {
 	cb.networkDown = down
 }
 
+// circuitConfig is DefaultCircuitBreakerConfig with the two operator knobs
+// (-circuit-threshold, -circuit-reset) applied. A threshold below MinSamples
+// lowers MinSamples with it, or the breaker would still wait for MinSamples
+// failures. A reset above the default backoff cap raises the cap with it, so
+// the cap never ends up below the first interval.
+func circuitConfig(threshold int, reset time.Duration) CircuitBreakerConfig {
+	c := DefaultCircuitBreakerConfig()
+	if threshold > 0 {
+		c.FailureThreshold = threshold
+		c.MinSamples = min(c.MinSamples, threshold)
+	}
+	if reset > 0 {
+		c.ResetTimeout = reset
+		c.MaxResetTimeout = max(c.MaxResetTimeout, reset)
+	}
+	return c
+}
+
 // CircuitBreakerManager manages circuit breakers for multiple strategies
 type CircuitBreakerManager struct {
 	config   CircuitBreakerConfig

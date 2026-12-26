@@ -112,8 +112,8 @@ type Config struct {
 
 	// Adaptive strategy config
 	ReprobeInterval  time.Duration // How often to re-probe strategies (default 5m)
-	CircuitThreshold int           // Failures before circuit opens (default 3)
-	CircuitResetTime time.Duration // Time before circuit tries half-open (default 5m)
+	CircuitThreshold int           // Consecutive failures before a circuit can open (default 5)
+	CircuitResetTime time.Duration // Initial wait before half-open (default 30s)
 	EnableFallback   bool          // Allow a live tunnel to move back to a better strategy (default true)
 
 	// QUIC transport
@@ -317,10 +317,10 @@ func applyAdaptiveDefaults(cfg *Config) {
 		cfg.ReprobeInterval = 5 * time.Minute
 	}
 	if cfg.CircuitThreshold == 0 {
-		cfg.CircuitThreshold = 3
+		cfg.CircuitThreshold = 5
 	}
 	if cfg.CircuitResetTime == 0 {
-		cfg.CircuitResetTime = 5 * time.Minute
+		cfg.CircuitResetTime = 30 * time.Second
 	}
 }
 
@@ -388,7 +388,9 @@ func buildManager(cfg *Config, secret string) (*strategy.Manager, error) {
 		Shaper:                 cfg.Shaper,
 		ShaperID:               cfg.ShaperID,
 
-		REALITYRequireDataV2: cfg.REALITYRequireDataV2,
+		REALITYRequireDataV2:    cfg.REALITYRequireDataV2,
+		CircuitFailureThreshold: cfg.CircuitThreshold,
+		CircuitResetTimeout:     cfg.CircuitResetTime,
 		BurstReshape: strategy.BurstReshapeConfig{
 			Enabled:   cfg.BurstReshape == "on",
 			PadFlight: cfg.BurstReshapePadFlight,

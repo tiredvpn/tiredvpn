@@ -287,7 +287,7 @@ func (m *ClientMetrics) Handler() http.HandlerFunc {
 			fmt.Fprintf(w, "\n")
 
 			// Strategy latency
-			fmt.Fprintf(w, "# HELP tiredvpn_local_strategy_latency_seconds Average connection latency per strategy\n")
+			fmt.Fprintf(w, "# HELP tiredvpn_local_strategy_latency_seconds All-time average probe and connect latency per strategy (not the value used for ordering)\n")
 			fmt.Fprintf(w, "# TYPE tiredvpn_local_strategy_latency_seconds gauge\n")
 			for id, result := range stats {
 				latency := result.AvgLatency.Seconds()
