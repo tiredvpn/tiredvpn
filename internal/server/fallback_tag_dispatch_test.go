@@ -566,10 +566,9 @@ func TestWithTheTagOffTaggedFallbacksAreMirrored(t *testing.T) {
 // session_id of a client's tagged hello into its own crypto/tls ClientHello -
 // its own random and key share - and sends it to another exit with the same
 // secret, which has not seen the tag. With the flag on, that exit's own TLS
-// stack answers, not the donor; with it off, the donor does. Binding the tag
-// to hello.random and the key share is planned for 1.11.10. If the first
-// half of this test starts failing, the exposure is closed: update
-// docs/server.md and this test.
+// stack answers, not the donor; with it off, the donor does. If the first
+// half of this test starts failing, check whether the exposure is closed
+// and update docs/server.md and this test.
 func TestACopiedTagOpensAnotherExit(t *testing.T) {
 	exitA := newTagServer(t, "")
 	exitB := newTagServer(t, "")

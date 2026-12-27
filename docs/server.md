@@ -1,6 +1,6 @@
 # Server Reference
 
-Complete reference for `tiredvpn server` (v1.5.1).
+Options and configuration for `tiredvpn server`.
 
 ## Usage
 
@@ -172,7 +172,7 @@ Two consequences to know about:
   transports. Boxes at different addresses keep separate leases. Through a
   relay of this release they hold a lease per session instead, and a box
   that asks for an address another box was given can still take it over
-  until proof of ownership lands (1.11.10).
+  because the handshake lacks proof of ownership.
 
 Leases taken by an older server under its per-transport keys are moved to the
 credential key the first time the client connects, and any extra old lease the
@@ -361,13 +361,8 @@ each a way for a probe to tell the exit from the site it imitates:
 
 Before turning the flag on, know what it opens. The tag binds neither the
 hello nor the exit, so a copy works once on every exit that shares the secret
-(previous section). Binding it to the hello's random and key share is planned
-for 1.11.10, as tag version 2 under its own key (HKDF info
-`tiredvpn-fallback-tag-v2`). The plan is that a 1.11.10 exit with the flag on
-admits v2 tags only: TLS fallbacks of 1.11.9 clients go to the donor there,
-as with the flag off, so upgrade the clients before you turn the flag on.
-Admitting v1 next to v2 would keep the exposure and would take an opt-in of
-its own. Until then:
+(previous section). TiredVPN 1.11.10 still uses v1 tags. Upgrading to this
+release does not change that limitation. If you enable the flag:
 
 - use per-client registry secrets, not one global `-secret`, on any exit
   with the flag on (the server warns at startup otherwise);

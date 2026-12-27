@@ -1281,7 +1281,6 @@ func IsHandshakeUnanswered(err error) bool {
 // Not caught: on smux a local abort can come back to the request's write as
 // a bare EPIPE, the abort itself consumed by the session's reader (P3-2 of
 // the round-16 review, a window of microseconds after the session starts).
-// Known until 1.11.10.
 func IsHandshakeFailed(ctx context.Context, err error) bool {
 	if err == nil || IsHandshakeUnanswered(err) || IsHandshakeAnswered(err) {
 		return false

@@ -12,19 +12,6 @@ import (
 	"github.com/tiredvpn/tiredvpn/internal/server"
 )
 
-// The version number lives in five places, and the project's own notes listed
-// four of them for a long time - deploy/helm/tiredvpn/Chart.yaml was missing
-// from the list. An incomplete list is worse than none: people check against it
-// and believe they are done.
-//
-// A sixth place, deploy/helm/tiredvpn/README.md, carries the version in prose.
-// It is deliberately NOT checked here - the version sits in a sentence, and
-// false failures would cost more than the drift they catch. It is also the
-// proof that discipline alone does not hold: at the time this test was written
-// that README was four releases behind.
-const notCheckedHint = "deploy/helm/tiredvpn/README.md also carries a version, in prose; " +
-	"this test does not check it, so fix it by hand when bumping"
-
 // place is one location that must agree with the VERSION file.
 type place struct {
 	name    string
@@ -106,17 +93,68 @@ func readChartAppVersion(t *testing.T, root string) string {
 	return ""
 }
 
-// TestVersionsAgree is the check that runs in CI. A bump that misses a file
-// cannot reach main once this is green, which is cheaper than remembering to
-// check five places by hand.
+// latestRelease skips Unreleased and stops before the next release, even if
+// the latest release has no notes of its own.
+func latestRelease(changelog string) (version, notes string) {
+	for changelog != "" {
+		line, rest, _ := strings.Cut(changelog, "\n")
+		changelog = rest
+		heading, ok := strings.CutPrefix(line, "## [")
+		if !ok {
+			continue
+		}
+		version, _, ok = strings.Cut(heading, "]")
+		if !ok {
+			return "", ""
+		}
+		if version == "Unreleased" {
+			continue
+		}
+		notes, _, _ = strings.Cut("\n"+rest, "\n## [")
+		return version, strings.TrimSpace(notes)
+	}
+	return "", ""
+}
+
+func TestLatestRelease(t *testing.T) {
+	const preamble = "# Changelog\n\n## [Unreleased]\n\n- pending\n\n"
+	const current = "## [1.11.10] - 2026-12-26\n"
+	const older = "## [1.11.9] - 2026-10-28\n\n- old fix\n"
+	for _, tc := range []struct{ text, version, notes string }{
+		{preamble, "", ""},
+		{preamble + current + older, "1.11.10", ""},
+		{preamble + current + "\n### Fixed\n\n- fix\n\n" + older, "1.11.10", "### Fixed\n\n- fix"},
+		{older, "1.11.9", "- old fix"},
+	} {
+		if v, notes := latestRelease(tc.text); v != tc.version || notes != tc.notes {
+			t.Errorf("latestRelease(%q) = %q, %q; want %q, %q", tc.text, v, notes, tc.version, tc.notes)
+		}
+	}
+}
+
 func TestVersionsAgree(t *testing.T) {
 	root := repoRoot(t)
 	want := readVersionFile(t, root)
+	// The files can all agree on the previous release, as they did at v1.11.10.
+	if tag, set := os.LookupEnv("TIREDVPN_RELEASE_TAG"); set && tag != "v"+want {
+		t.Errorf("release tag %q does not match VERSION %q (want v%s)", tag, want, want)
+	}
 
 	places := []place{
 		{name: "internal/client.Version", version: client.Version},
 		{name: "internal/server.Version", version: server.Version},
 		{name: "deploy/helm/tiredvpn/Chart.yaml appVersion", version: readChartAppVersion(t, root)},
+	}
+	if !strings.Contains(want, "-") {
+		b, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		version, notes := latestRelease(string(b))
+		places = append(places, place{name: "CHANGELOG.md latest release", version: version})
+		if notes == "" {
+			t.Errorf("CHANGELOG.md has no release notes for %q", want)
+		}
 	}
 
 	if bad := compare(want, places); len(bad) > 0 {
@@ -124,8 +162,8 @@ func TestVersionsAgree(t *testing.T) {
 		for _, m := range bad {
 			lines = append(lines, "  "+m.String())
 		}
-		t.Errorf("version drifted in %d of %d places:\n%s\n\nnote: %s",
-			len(bad), len(places), strings.Join(lines, "\n"), notCheckedHint)
+		t.Errorf("version drifted in %d of %d places:\n%s",
+			len(bad), len(places), strings.Join(lines, "\n"))
 	}
 }
 
@@ -141,6 +179,7 @@ func TestCompareDetectsEachPlaceIndependently(t *testing.T) {
 		{name: "internal/client.Version", version: want},
 		{name: "internal/server.Version", version: want},
 		{name: "deploy/helm/tiredvpn/Chart.yaml appVersion", version: want},
+		{name: "CHANGELOG.md latest release", version: want},
 	}
 
 	if bad := compare(want, good); len(bad) != 0 {

@@ -667,6 +667,7 @@ func runServer(args []string) {
 		}()
 	}
 
+	server.Version = version
 	if err := server.Run(cfg); err != nil {
 		fmt.Printf("Error: %v\n", err)
 		os.Exit(1)
