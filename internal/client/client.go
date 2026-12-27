@@ -966,9 +966,6 @@ func newTUNVPNConfig(cfg *Config, mgr *strategy.Manager) (tun.VPNConfig, error) 
 	}, nil
 }
 
-// startAbortWait bounds how long a signal waits for a connect it cancelled.
-const startAbortWait = 5 * time.Second
-
 func runTUNMode(cfg *Config, mgr *strategy.Manager, sigChan chan os.Signal) error {
 	log.Info("Starting TUN mode")
 	// The VPN client initializes the protector itself from ProtectPath.
@@ -997,13 +994,11 @@ func runTUNMode(cfg *Config, mgr *strategy.Manager, sigChan chan os.Signal) erro
 	case sig := <-sigChan:
 		log.Info("Received signal %v while connecting, shutting down...", sig)
 		cancel()
-		// Stop only after Start is out: it may be past the connect and
-		// installing routes. Bounded, for a dial that ignores its context.
-		select {
-		case <-started:
-		case <-time.After(startAbortWait):
-			log.Warn("The connect is still running %v after the signal, stopping without it", startAbortWait)
-		}
+		// Join Start before tearing down the device: it may already be
+		// installing routes or configuring IPv6. A timed fallback here let
+		// Start install them after Stop had finished removing them. The
+		// connectivity wait and the handshake both end on cancellation.
+		<-started
 		vpnClient.Stop()
 		return nil
 	}
