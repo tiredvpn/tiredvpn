@@ -582,7 +582,13 @@ func (v *VPNClient) handshakeVersion() byte {
 	return tunHandshakeVersion
 }
 
-// Start starts the VPN tunnel
+// Start starts the VPN tunnel. If the first connect fails, the TUN device is
+// closed and the client cannot be started again.
+//
+// A caller that may stop the client while Start is still connecting cancels
+// ctx and waits for Start to return before calling Stop. Stop tears routes
+// and IPv6 configuration down; a Start still running after it would install
+// them again, on a device Stop has already closed.
 func (v *VPNClient) Start(ctx context.Context) error {
 	if !atomic.CompareAndSwapInt32(&v.running, 0, 1) {
 		return nil // Already running
@@ -618,7 +624,10 @@ func (v *VPNClient) Start(ctx context.Context) error {
 
 	// Connect to server
 	if err := v.connect(ctx); err != nil {
-		atomic.StoreInt32(&v.running, 0)
+		// A Stop that got here first has closed the device already.
+		if atomic.CompareAndSwapInt32(&v.running, 1, 0) {
+			v.tun.Close()
+		}
 		return err
 	}
 
@@ -1048,7 +1057,31 @@ func (v *VPNClient) connect(parent context.Context) error {
 	// sessionMu held until the session is published: see sessionMu.
 	v.sessionMu.Lock()
 	defer v.sessionMu.Unlock()
-	resp, n, tunnelConn, err := v.doHandshake(conn, localIP)
+	// stopAbort cuts the handshake short on a cancellation by closing the conn
+	// the strategy dialled. Only a cancellation does: a reconnect's deadline
+	// does not, it bounds the dial, and the handshake has its own.
+	//
+	// dialed names that conn once. The callback may run at any moment, so it
+	// must not read a variable the handshake's result is assigned to; the
+	// tunnel is read through another conn from the handshake on (tunnelConn).
+	dialed := conn
+	stopAbort := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			_ = closeNow(dialed)
+		}
+	})
+	resp, n, tunnelConn, err := v.doHandshake(dialed, localIP)
+	if !stopAbort() && errors.Is(ctx.Err(), context.Canceled) {
+		// The callback has started and is not waited for: the conn is closed
+		// under the handshake, or about to be, so whatever doHandshake came
+		// back with - a success included - is not an answer. Nothing is
+		// published and nothing is booked: the client stopped asking, which
+		// says nothing of the strategy or the server. What the handshake did
+		// learn stays on the error, as on the reconnect (P3-7 of the round-9
+		// review). The callback owns the conn.
+		return KeepHandshakeMark(
+			fmt.Errorf("TUN handshake interrupted: %w", context.Cause(ctx)), err)
+	}
 	if err != nil {
 		_ = closeNow(conn)
 		if IsHandshakeUnanswered(err) {
