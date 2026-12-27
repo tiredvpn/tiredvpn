@@ -1,5 +1,5 @@
 Package: tiredvpn
-Version: 1.11.10
+Version: 1.11.11
 Architecture: arm64
 Maintainer: TiredVPN Contributors <tiredvpn@users.noreply.github.com>
 Installed-Size: 16619
@@ -7,11 +7,11 @@ Depends: openssl, iproute2
 Homepage: https://github.com/tiredvpn/tiredvpn
 Priority: optional
 Section: net
-Filename: pool/main/t/tiredvpn/tiredvpn_1.11.10_arm64.deb
-Size: 6594320
-SHA256: f6027c842e5463387485d7d8af04befcf0d93b6f5dbcaf5322cc18e35ab43387
-SHA1: da832f2e83b651560a4b5094c778ec8414979933
-MD5sum: 310bbe1d5aaa8a46dd2b071abf1acaf5
+Filename: pool/main/t/tiredvpn/tiredvpn_1.11.11_arm64.deb
+Size: 6596610
+SHA256: c72eb95fe6cafc1f29ab6f0f03c35629f9f8509ed794d88c47646a85857231f9
+SHA1: 74457b73397c159154c489c4e00b8ed40e21f1cc
+MD5sum: 1210f7aba2ba6a38ea64272f20843d52
 Description: DPI-resistant VPN for censored networks.
  Tunnels traffic past DPI/TSPU-style censorship using REALITY, QUIC obfuscation,
  protocol confusion, traffic morphing and other transports, and serves a

@@ -4,44 +4,44 @@ Hash: SHA512
 Origin: TiredVPN
 Label: TiredVPN
 Codename: stable
-Date: Sat, 26 Dec 2026 13:27:25 UTC
+Date: Sun, 27 Dec 2026 23:32:59 UTC
 Architectures: amd64 arm64
 Components: main
 Description: TiredVPN apt repository
 MD5Sum:
- 0f9769c589eaee3446f226dc4df3f3d3 747 main/binary-amd64/Packages
- cb64c860289feb3abdee88e565350007 523 main/binary-amd64/Packages.gz
+ c2a96257cb8c70f260a707d0a9534308 747 main/binary-amd64/Packages
+ a1504ffe1b98a32451ef79b6e578801f 524 main/binary-amd64/Packages.gz
  a1cb1598e0aa53fb7a19e480edb1fd61 106 main/binary-amd64/Release
- 97ba762c47d19a8782d9013059340e8b 747 main/binary-arm64/Packages
- acab33b3ccc95be26128b3b3b06c7679 521 main/binary-arm64/Packages.gz
+ 0f9fa66225ae73754f992c8a47a7fe9d 747 main/binary-arm64/Packages
+ c4d0f4082772fcd9bdab3c729195a3b9 524 main/binary-arm64/Packages.gz
  833f0c2c40c4bd6fc40c49fa19ba6a0e 106 main/binary-arm64/Release
 SHA1:
- fcbc9acf5f4a7b149dacb78891d005d2308caa48 747 main/binary-amd64/Packages
- edc9d11c852d0ca123026510e9822e0c34ef6757 523 main/binary-amd64/Packages.gz
+ f8e2e1ea747f87ed21a23341971bd0f7444dcf82 747 main/binary-amd64/Packages
+ fc1140bbc407e06bf1fd68c322fb33acfae6ecf3 524 main/binary-amd64/Packages.gz
  cbfc21b1aea4c89370605c63ec154f6fec1a0765 106 main/binary-amd64/Release
- a8e3be09cc65108aadd04da28550cb8a49d5b259 747 main/binary-arm64/Packages
- ec8c4d2c298f72ca62285195000abf4d87bc3e8c 521 main/binary-arm64/Packages.gz
+ 815e02e92d0428797eba86dc035607cfb88b7eac 747 main/binary-arm64/Packages
+ a1b9a3a1d92a58578e2beb3dae14582f7ed91ba6 524 main/binary-arm64/Packages.gz
  3bca33c026140b27d9e2f0e3015f33da87d18e20 106 main/binary-arm64/Release
 SHA256:
- 01727fb9f49704c152cd2362f1850a5a2dbc462e1b7b6a8430cf83e4006c4fc9 747 main/binary-amd64/Packages
- caa2d02c501333377c91cb64044084b94b93808839a72feb50f4d064e0903469 523 main/binary-amd64/Packages.gz
+ 13aa18510e2d6c7874ec051d7f60e62f8ab7d1c5853c84eff5811470dd8031b4 747 main/binary-amd64/Packages
+ e2128a1deef814569cb6c39a1d446c412e061eca1a9c2eaa13654265ef5018d7 524 main/binary-amd64/Packages.gz
  f56fb9ff2142f536cc47925e506d8cc1e0f6279b4aa0d1ed26922aa43934b7c7 106 main/binary-amd64/Release
- 683095cf1b37d3e2399ad498df4e2e377bc0f02ed720419af81affc7c5af2bf3 747 main/binary-arm64/Packages
- b303898dfe7f1d9f4481839fb9e8a3d0a7b8174a0813f3f35c6ab59b9a9b661c 521 main/binary-arm64/Packages.gz
+ 4aa9f3b78cabe4cb663ac82ea069dccef041b66d6426acf8499125e33840958b 747 main/binary-arm64/Packages
+ 1b6d999f7cf87df1025233f0222defd99052181cb30898883625c06fed7a4ea4 524 main/binary-arm64/Packages.gz
  2ea051df46bf72e3e60ff7def56f180e193b56db497b982353db591146d6542a 106 main/binary-arm64/Release
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEERHHoMQRgX2u48+4LJqtRtqgl770FAmsvwL0ACgkQJqtRtqgl
-773ydQ/8DiL5DXlMHgSamNFP4z+KUifbdWRSEyFEKuw1kCiqgO+QI7/hLPhObDAo
-UykzKII7KGSr0BtDUvunPA3BRDlQ3uZdUQXRZ/DP8elVRgy3nLwiYq0RWqtnYjST
-QIA939U7yvRflaT8HLdiMOeEjrsh6+EVcdkJNbHlhy4k2eJkMEJa7rF2b7jAzafj
-uO32IEfc7LjQyvjuKLP1pm6QfS2YPKi0yVOpDYGbzQLTdRSWnJ699p46mAFJ6e+Y
-t+NgzER/sTPY726FtA8g5+8KAnXia0z/eBtqhz34RKH/kHuMCm2Wa3Moy2rOX0Ag
-bhD36MPVnaF8Ei1zCXfCHW6hko0llKHKHYDDSVY6paHvzcrl5gbv7bpirtptgxkQ
-TqJ2AHDzE1xHMDR24cci2Hl4TWmbF9fPOO/n/fONWycLPWODy5dVNrhwV77EkGfY
-ShfKZlWpgQ9vPODM+MXChiBLRIgNa8/sG7GaI9nlvYw6JYsYgW+g/3FGfVs5EWe5
-dGWdc5Akv2DNKm8f7fN6ZX/lPKcqmsL72ROJv/NH4VwqjXVto0KVV5GA3ky2PcmT
-PNQ2ZguawQWBoajpPnbGPNujM1ARXJSYzkC85APwN0+CatT2CCiWkuxyQomgGwgN
-2luOwwMTh/I2eBjjZQz9WL1flPBGKG0MO5ZfZQCc4kKC13Je91A=
-=ZO9a
+iQIzBAEBCgAdFiEERHHoMQRgX2u48+4LJqtRtqgl770FAmsxoCsACgkQJqtRtqgl
+7721JQ/9HwB81yMDL0NmeDKXQVormGRzbRtQbEhPHP2DQc56HqyGSClCzWIYvDPE
+oA2EVjiNoq9YvgSJe7ekRl8T/I6K9gLoIu6UAwBOeBMi1g7RcSSlaZQdyzQVaS+h
+biaIPrgQMaCZQuTzVr3v+3H63GOej/7cJO3v6M54Y5oZ8mj+pXha2TWYaX6V/t2+
+Vyc8pXkxIPJ+ByDP1w7H+YM47cEcQOPoqF9BAIBzfv4A+NylOksVKVYj7FufDYw9
+OUfKFNoYrXTFu15wGEpBpFzkC4ae26rtngQgcOQrB17Mp9YKlJop8rv/dJxtD0AP
+8RSyc0fnDS/SVx5Vw8EIdzUqJn4+Np5i0VOVit4pBES6+D/2SVrLKnBsSg5wU2v4
+PaOWYpFVpexnaPZnPJS4Hz57TZN6ez5CJS0LLPQF23cG1ADVGPcqzFFxuFgRPSbR
+0uER4npcq6YVjNDlYkNWo1s7EZxulJRT2gk4IWwSDyOBg8L7U4E3h+4q8tRSVedQ
+3RCTDneNEtb3iz6wEy50DrEHSVSExWND/uGzOh7neyGSYBaDX2C6GLIFPBnI78He
+dbDXk12svD3R7IV+D3VSW2hWLOGGjSozCgsvhX3J9H9PiF1epdxVmTUFzhjZm4zg
+1/0ZRGJVBcVOmG7qfntB5q8lxCwXK/mX3YdPNSYwVrvUe0ZvVd4=
+=azyd
 -----END PGP SIGNATURE-----
