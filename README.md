@@ -431,7 +431,7 @@ Pre-built images are available on Docker Hub. Platforms: `linux/amd64`, `linux/a
 | Tag | Description |
 |-----|-------------|
 | `latest` | Latest stable release |
-| `1.11.10` | Pinned version (one tag per release) |
+| `1.11.11` | Pinned version (one tag per release) |
 | `edge` | Latest `main` branch build |
 
 ### Run the server

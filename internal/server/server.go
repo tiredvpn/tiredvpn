@@ -44,7 +44,7 @@ import (
 )
 
 var (
-	Version     = "1.11.10"
+	Version     = "1.11.11"
 	connCounter uint64
 )
 
