@@ -7,6 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Client: a stalled IPv6 connect moves to IPv4 after 3 s.** When an IPv6
+  address that had passed its probe stopped answering TCP, the client spent up
+  to 24 s on it before trying the same server's IPv4. It now switches 3 s after
+  the TCP dial starts. Time in a local queue does not count, a connected
+  handshake keeps its full budget, and single-family policies are unchanged.
+
 ## [1.11.10] - 2026-12-26
 
 The fallback tag and relay lease changes planned in the 1.11.9 notes did
