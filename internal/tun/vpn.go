@@ -582,7 +582,8 @@ func (v *VPNClient) handshakeVersion() byte {
 	return tunHandshakeVersion
 }
 
-// Start starts the VPN tunnel
+// Start starts the VPN tunnel. If the first connect fails, the TUN device is
+// closed and the client cannot be started again.
 func (v *VPNClient) Start(ctx context.Context) error {
 	if !atomic.CompareAndSwapInt32(&v.running, 0, 1) {
 		return nil // Already running
@@ -618,7 +619,10 @@ func (v *VPNClient) Start(ctx context.Context) error {
 
 	// Connect to server
 	if err := v.connect(ctx); err != nil {
-		atomic.StoreInt32(&v.running, 0)
+		// A Stop that got here first has closed the device already.
+		if atomic.CompareAndSwapInt32(&v.running, 1, 0) {
+			v.tun.Close()
+		}
 		return err
 	}
 
@@ -1048,7 +1052,15 @@ func (v *VPNClient) connect(parent context.Context) error {
 	// sessionMu held until the session is published: see sessionMu.
 	v.sessionMu.Lock()
 	defer v.sessionMu.Unlock()
+	// Only a cancellation cuts the handshake short. A reconnect's deadline does
+	// not: it bounds the dial, and the handshake has its own.
+	stopAbort := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			_ = closeNow(conn)
+		}
+	})
 	resp, n, tunnelConn, err := v.doHandshake(conn, localIP)
+	stopAbort()
 	if err != nil {
 		_ = closeNow(conn)
 		if IsHandshakeUnanswered(err) {

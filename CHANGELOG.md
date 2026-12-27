@@ -15,6 +15,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
   the TCP dial starts. Time in a local queue does not count, a connected
   handshake keeps its full budget, and single-family policies are unchanged.
 
+- **Client: SIGTERM stops a TUN client that has not connected yet.** While it
+  waited for the network, probed strategies or waited for the server's answer,
+  the client took the signal and did nothing with it, so systemd killed it
+  after its stop timeout. It now drops the attempt, closes the TUN device and
+  exits with status 0.
+
 ## [1.11.10] - 2026-12-26
 
 The fallback tag and relay lease changes planned in the 1.11.9 notes did

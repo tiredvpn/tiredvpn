@@ -575,8 +575,19 @@ func runAllCombosBenchmark(cfg *Config, mgr *strategy.Manager) error {
 func runProbeAndServe(cfg *Config, mgr *strategy.Manager, sigChan chan os.Signal) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	log.Info("Probing strategies...")
-	results := mgr.ProbeAll(ctx, cfg.ServerAddr)
-	cancel()
+	probed := make(chan []strategy.Result, 1)
+	go func() { probed <- mgr.ProbeAll(ctx, cfg.ServerAddr) }()
+	var results []strategy.Result
+	select {
+	case results = <-probed:
+		cancel()
+	case sig := <-sigChan:
+		// Not waited for: a probe may outlive its context, and it holds
+		// nothing that needs cleaning up.
+		cancel()
+		log.Info("Received signal %v while probing, shutting down...", sig)
+		return nil
+	}
 
 	available := 0
 	for _, r := range results {
@@ -955,6 +966,9 @@ func newTUNVPNConfig(cfg *Config, mgr *strategy.Manager) (tun.VPNConfig, error) 
 	}, nil
 }
 
+// startAbortWait bounds how long a signal waits for a connect it cancelled.
+const startAbortWait = 5 * time.Second
+
 func runTUNMode(cfg *Config, mgr *strategy.Manager, sigChan chan os.Signal) error {
 	log.Info("Starting TUN mode")
 	// The VPN client initializes the protector itself from ProtectPath.
@@ -972,9 +986,26 @@ func runTUNMode(cfg *Config, mgr *strategy.Manager, sigChan chan os.Signal) erro
 
 	// Start VPN
 	ctx, cancel := context.WithCancel(context.Background())
-	if err := vpnClient.Start(ctx); err != nil {
+	started := make(chan error, 1)
+	go func() { started <- vpnClient.Start(ctx) }()
+	select {
+	case err := <-started:
+		if err != nil {
+			cancel()
+			return fmt.Errorf("failed to start VPN: %w", err)
+		}
+	case sig := <-sigChan:
+		log.Info("Received signal %v while connecting, shutting down...", sig)
 		cancel()
-		return fmt.Errorf("failed to start VPN: %w", err)
+		// Stop only after Start is out: it may be past the connect and
+		// installing routes. Bounded, for a dial that ignores its context.
+		select {
+		case <-started:
+		case <-time.After(startAbortWait):
+			log.Warn("The connect is still running %v after the signal, stopping without it", startAbortWait)
+		}
+		vpnClient.Stop()
+		return nil
 	}
 
 	// Auto-enable port hopping from server capabilities if not already configured
