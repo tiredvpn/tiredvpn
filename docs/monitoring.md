@@ -1,7 +1,6 @@
 # Monitoring
 
-TiredVPN 1.5.1 exposes Prometheus-compatible metrics and supports pprof
-profiling.
+TiredVPN exposes Prometheus-compatible metrics and supports pprof profiling.
 
 The exposition format is written by hand (`fmt.Fprintf` into the HTTP
 response), not by `prometheus/client_golang`. Two consequences:

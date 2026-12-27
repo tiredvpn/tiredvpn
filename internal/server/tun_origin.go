@@ -324,7 +324,7 @@ func drawnTag(clientTag string) bool { return strings.HasPrefix(clientTag, "s") 
 // addresses and each asks for its own. Two boxes that ask for the same
 // address they hold - configured alike and never given another - are not
 // told apart; neither are they on one lease in 1.11.8. Telling them apart
-// needs proof of ownership in the handshake, a protocol change (1.11.10).
+// needs proof of ownership in the handshake, a protocol change.
 func sharedTagRequest(srvCtx *serverContext, id clientIdentity, origin, clientTag, key string, requested net.IP) (granted, refused net.IP) {
 	if !drawnTag(clientTag) || origin == "" || requested == nil || requested.IsUnspecified() {
 		return requested, nil

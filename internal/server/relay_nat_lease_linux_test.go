@@ -387,7 +387,7 @@ func TestTwinsDoNotShareAnOfflineDirectClientsAddress(t *testing.T) {
 // refused request is now served from a random point of the pool on, fixed
 // to the middle here so the test does not hit .3 by chance (1 in 253).
 // Two boxes that ask for an address one of them was given are still not
-// told apart: that needs proof of ownership (1.11.10).
+// told apart: that needs proof of ownership.
 func TestARefusedBoxIsNotGivenTheNextConfiguredAddress(t *testing.T) {
 	old := refusedScanFrom
 	refusedScanFrom = func(n uint64) uint64 { return n / 2 }

@@ -7,6 +7,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.11.10] - 2026-12-26
+
+The fallback tag and relay lease changes planned in the 1.11.9 notes did
+not ship in this release. The limitations described there still apply.
+
 ### Changed
 
 - **Server: donor CCS table re-measured on 2026-11-29.** All 13 donors were
@@ -26,6 +31,10 @@ Versions follow [Semantic Versioning](https://semver.org/).
   affect this project.
 
 ### Fixed
+
+- **Client: live tunnel upgrades.** The client now caps the retry delay after
+  failed upgrades, checks for data flow on the new tunnel and keeps HTTP
+  Polling as a fallback rather than an upgrade target (#155).
 
 - **Server: per-client traffic stats count bytes.** `bytes_up` and `bytes_down`
   showed the client's connection count: the three counters of a client shared
