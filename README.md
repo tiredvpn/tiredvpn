@@ -143,13 +143,12 @@ below.
 Kubernetes via Helm (server and/or client from a single release):
 
 ```bash
-helm install my-tiredvpn oci://ghcr.io/tiredvpn/charts/tiredvpn --version 0.3.0 \
+helm install my-tiredvpn oci://ghcr.io/tiredvpn/charts/tiredvpn --version 0.3.25 \
   -f my-values.yaml
 ```
 
-The chart is versioned separately from the binary: chart `0.3.2` ships
-`appVersion` 1.5.1. Each tagged release patch-bumps the chart and pushes it to
-the OCI registry.
+`--version` selects the chart. The chart's `appVersion` sets the default image
+tag. See [Chart.yaml](deploy/helm/tiredvpn/Chart.yaml) for both versions.
 
 See [deploy/helm/tiredvpn/README.md](deploy/helm/tiredvpn/README.md) for values, examples, and TLS/auth/Redis/HPA options.
 
@@ -432,7 +431,7 @@ Pre-built images are available on Docker Hub. Platforms: `linux/amd64`, `linux/a
 | Tag | Description |
 |-----|-------------|
 | `latest` | Latest stable release |
-| `1.5.1` | Pinned version (one tag per release) |
+| `1.11.10` | Pinned version (one tag per release) |
 | `edge` | Latest `main` branch build |
 
 ### Run the server

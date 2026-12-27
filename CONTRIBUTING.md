@@ -26,6 +26,20 @@ Requires Go 1.26+.
 5. Run `gofmt -s -w .` before committing
 6. Submit a PR with a clear description
 
+## Checking a release
+
+Before tagging, update `VERSION`, `client.Version`, `server.Version` and
+`appVersion` in `deploy/helm/tiredvpn/Chart.yaml`. For a stable release, move
+its notes from `Unreleased` to a dated `## [X.Y.Z]` section in `CHANGELOG.md`.
+CI increments the chart's own `version` only after a stable release.
+
+Run the release check with the intended tag (replace `v1.11.10` below).
+Use the tag directly: reading it from `VERSION` would miss a stale version.
+
+```bash
+TIREDVPN_RELEASE_TAG=v1.11.10 go test -count=1 ./internal/buildinfo
+```
+
 ## Code Style
 
 - Follow standard Go conventions

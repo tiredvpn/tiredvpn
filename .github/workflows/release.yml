@@ -21,6 +21,11 @@ jobs:
           go-version: '1.26'
           cache: true
 
+      - name: Check release tag against the source versions
+        env:
+          TIREDVPN_RELEASE_TAG: ${{ github.ref_name }}
+        run: go test -count=1 ./internal/buildinfo
+
       - name: Build
         run: go build ./cmd/tiredvpn/
 
@@ -129,9 +134,11 @@ jobs:
       - name: Extract changelog
         id: changelog
         run: |
-          VERSION="${{ github.ref_name }}"
-          VERSION="${VERSION#v}"
-          NOTES=$(awk "/^## \[${VERSION}\]/{found=1; next} found && /^## \[/{exit} found{print}" CHANGELOG.md)
+          NOTES=$(awk -v heading="## [${GITHUB_REF_NAME#v}]" '
+            found && /^## \[/ {exit}
+            index($0, heading) == 1 {found=1; next}
+            found {print}
+          ' CHANGELOG.md)
           {
             echo "notes<<CHANGELOG_EOF"
             printf '%s\n' "$NOTES"

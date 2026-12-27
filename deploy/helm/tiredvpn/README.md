@@ -2,26 +2,25 @@
 
 Helm chart for deploying [tiredvpn](https://github.com/tiredvpn/tiredvpn-oss) — DPI-resistant VPN — on Kubernetes. The chart can deploy the server (exit node) and/or the client (SOCKS5 proxy or TUN tunnel) from a single release.
 
-Chart version 0.3.23, `appVersion` 1.11.9.
-
 ## Install
+
+This example pins chart `0.3.25`, which defaults to TiredVPN `1.11.10`.
+For the versions in this checkout, see [Chart.yaml](Chart.yaml).
 
 ```bash
 helm install my-tiredvpn oci://ghcr.io/tiredvpn/charts/tiredvpn \
-  --version 0.3.9 -f my-values.yaml
+  --version 0.3.25 -f my-values.yaml
 ```
 
-Or from a local checkout:
+For a local checkout, fetch the Redis subchart pinned in `Chart.lock` first.
+Helm needs the archive even when Redis is disabled. Git doesn't track it.
 
 ```bash
 cd deploy/helm/tiredvpn
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm dependency build .
 helm install my-tiredvpn . -f my-values.yaml
 ```
-
-The optional Redis subchart is vendored in `charts/` and pinned by
-`Chart.lock`, so a local install needs no `helm repo add`. Run
-`helm dependency update` only when you want to refresh it — that does require
-the bitnami repository.
 
 Requirements: Kubernetes ≥ 1.25, Helm ≥ 3.8.
 
@@ -185,8 +184,7 @@ auth on the management API), `-max-conns`, `-node-max-clients`,
 
 ## Known limitations
 
-Verified against the templates and `values.yaml` at chart 0.3.9. Each of these
-is a chart gap, not a binary bug.
+Check these settings in [values.yaml](values.yaml) before installing:
 
 - **`/health` probes without Redis never pass.** `server.config.api.enabled`
   defaults to `true`, which switches the server Deployment to HTTP probes on
@@ -224,7 +222,7 @@ helm template my-release deploy/helm/tiredvpn -f deploy/helm/tiredvpn/ci/server-
 
 - Helm: 3.8+
 - Kubernetes: 1.25+ (uses `policy/v1` PDB, `autoscaling/v2` HPA, `networking.k8s.io/v1` NetworkPolicy)
-- tiredvpn: `appVersion` in Chart.yaml, currently `1.11.9`. CI keeps it in step with the application release — a stable `v*` tag bumps `appVersion` to that version and patch-bumps the chart `version`.
+- tiredvpn: see `appVersion` in [Chart.yaml](Chart.yaml). For each stable `v*` tag, CI sets `appVersion` to the release version and increments the chart's patch version.
 
 ## License
 

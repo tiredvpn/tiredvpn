@@ -1,6 +1,6 @@
 # Deployment
 
-Production deployment of TiredVPN 1.5.1 — packages, containers, Kubernetes,
+Production deployment of TiredVPN - packages, containers, Kubernetes,
 TLS, firewall, multi-hop and capacity limits.
 
 ## What a release ships
@@ -14,9 +14,12 @@ A `v*` tag triggers `.github/workflows/release.yml`, which publishes:
 | APT repo (`reprepro`, suite `stable`), YUM repo (`createrepo`), GPG public key, `install.sh` | `gh-pages` → `https://tiredvpn.github.io/tiredvpn` |
 | `tiredvpn/tiredvpn:latest` and `tiredvpn/tiredvpn:<version>`, `linux/amd64` + `linux/arm64` | Docker Hub |
 
-The Helm chart is released separately: after a stable release, CI bumps
-`deploy/helm/tiredvpn/Chart.yaml` (`appVersion` to the release version,
-chart `version` by one patch), tags `chart-v<version>`, and
+Before publishing, CI checks the tag against `VERSION`, the client and server
+versions and the Helm chart's `appVersion`. For stable releases it also checks
+that the latest release notes match. See [Checking a release](../CONTRIBUTING.md#checking-a-release).
+
+After a stable release, CI increments the chart's patch version in
+`deploy/helm/tiredvpn/Chart.yaml` and tags `chart-v<version>`.
 `.github/workflows/chart-release.yml` pushes the packaged chart to
 `oci://ghcr.io/tiredvpn/charts`.
 
@@ -171,7 +174,7 @@ all, whatever `-api-addr` says. See [monitoring.md](monitoring.md).
 ```bash
 git clone https://github.com/tiredvpn/tiredvpn.git
 cd tiredvpn
-docker build --build-arg VERSION=1.5.1 -t tiredvpn:local .
+docker build --build-arg VERSION="$(cat VERSION)" -t tiredvpn:local .
 ```
 
 Without `--build-arg VERSION`, the binary reports `dev`.
@@ -226,7 +229,7 @@ The chart gates server TUN behind `server.tun.enabled`:
 
 ```bash
 helm install my-tiredvpn oci://ghcr.io/tiredvpn/charts/tiredvpn \
-  --version 0.3.1 \
+  --version 0.3.25 \
   --set server.tun.enabled=true \
   -f my-values.yaml
 ```
