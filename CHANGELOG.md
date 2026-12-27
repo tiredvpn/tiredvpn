@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.11.11] - 2026-12-28
+
 ### Fixed
 
 - **Client: a stalled IPv6 connect moves to IPv4 after 3 s.** When an IPv6
@@ -19,7 +21,9 @@ Versions follow [Semantic Versioning](https://semver.org/).
   waited for the network, probed strategies or waited for the server's answer,
   the client took the signal and did nothing with it, so systemd killed it
   after its stop timeout. It now drops the attempt, closes the TUN device and
-  exits with status 0.
+  exits with status 0. A signal that lands while the State Exhaustion, IMAP or
+  SSH transport is setting up can still wait for that transport's own timeout,
+  up to 30 s.
 
 ## [1.11.10] - 2026-12-26
 
