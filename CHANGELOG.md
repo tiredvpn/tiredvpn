@@ -27,6 +27,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Client: a stalled IPv6 connect moves to IPv4 after 3 s.** When an IPv6
+  address that had passed its probe stopped answering TCP, the client spent up
+  to 24 s on it before trying the same server's IPv4. It now switches 3 s after
+  the TCP dial starts. Time in a local queue does not count, a connected
+  handshake keeps its full budget, and single-family policies are unchanged.
+
 - **Server: per-client traffic stats count bytes.** `bytes_up` and `bytes_down`
   showed the client's connection count: the three counters of a client shared
   one integer, no TUN transport counted traffic, and REALITY sessions were not

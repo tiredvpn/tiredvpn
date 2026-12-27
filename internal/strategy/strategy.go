@@ -321,7 +321,8 @@ func (m *Manager) connectThroughRefusal(ctx context.Context, s Strategy, target 
 	scan.heldSilent, scan.limit = false, limit
 	for i := 0; ; i++ {
 		connectCtx, cancel := context.WithTimeout(ctx, limit)
-		phase := watchConnect(connectCtx, cancel, limit, dialLimit, reporter, held)
+		fallback := scan.ipv4Fallback && !scan.answered && !isUDPBasedStrategy(s)
+		phase := watchConnect(connectCtx, cancel, limit, dialLimit, reporter, held, fallback)
 		start := time.Now()
 		conn, err = s.Connect(phase.ctx, target)
 		latency = time.Since(start)
@@ -329,6 +330,10 @@ func (m *Manager) connectThroughRefusal(ctx context.Context, s Strategy, target 
 		cancel()
 		switch {
 		case err == nil:
+		case fallback && phase.stalledDial(err) && ctxErr(ctx) == nil:
+			// The address, not the strategy, failed its reachability check.
+			m.circuitBreakers.CancelHalfOpenAttempt(s.ID())
+			return nil, latency, false, fmt.Errorf("%w: %w", errTryIPv4, err)
 		case phase.wasCut():
 			err = fmt.Errorf("%w: %w", errTCPConnectCut, err)
 		case phase.neverDialled():
@@ -338,6 +343,7 @@ func (m *Manager) connectThroughRefusal(ctx context.Context, s Strategy, target 
 		// when that is known, else its whole run.
 		scan.allowance = latency
 		if at := phase.connectedAt.Load(); at != 0 {
+			scan.ipv4Fallback = false // TCP works; let the scan find a working handshake.
 			scan.allowance = time.Since(time.Unix(0, at))
 		}
 		switch {
@@ -355,6 +361,7 @@ func (m *Manager) connectThroughRefusal(ctx context.Context, s Strategy, target 
 		if err == nil || isUDPBasedStrategy(s) || !refusedByAddr(err, target, m.GetServerAddr(ctx)) {
 			return conn, latency, false, err
 		}
+		scan.ipv4Fallback = false // A refusal is an answer, even if the retry stalls.
 		if i >= len(refusalRetries) {
 			return nil, latency, true, err
 		}
@@ -403,11 +410,22 @@ const (
 	phaseHeldCut                // held to its share, connected, and cut there: its handshake had not got through
 )
 
+// Match the family probe, starting at the dial rather than the local queue.
+const ipv6DialTimeout = 3 * time.Second
+
+var errTryIPv4 = errors.New("IPv6 TCP dial stalled")
+
+type ipv6Dial struct {
+	start time.Time
+	timer *time.Timer
+}
+
 // connectPhase follows one attempt through its TCP connect.
 type connectPhase struct {
 	ctx         context.Context
 	state       atomic.Int32
 	timer       *time.Timer
+	ipv6        atomic.Pointer[ipv6Dial]
 	split       bool
 	tracked     bool         // the strategy reports its dial, so state is known
 	connectedAt atomic.Int64 // UnixNano of the TCP connect, 0 before
@@ -431,7 +449,10 @@ var dialCutTimer = time.AfterFunc
 // ClientHello, as the fix13c stand did, never lets it get there. The share
 // was a cut whatever the progress, and a slow but live handshake was killed
 // every cycle (P2-4 of the round-10 review).
-func watchConnect(ctx context.Context, cancel context.CancelFunc, limit, dialLimit time.Duration, hooked, hold bool) *connectPhase {
+//
+// With an IPv4 fallback, bound the first unanswered TCP dial separately.
+// Local queues and a connected handshake keep their original budgets.
+func watchConnect(ctx context.Context, cancel context.CancelFunc, limit, dialLimit time.Duration, hooked, hold, fallback bool) *connectPhase {
 	p := &connectPhase{ctx: ctx}
 	if !hooked {
 		return p
@@ -443,6 +464,16 @@ func watchConnect(ctx context.Context, cancel context.CancelFunc, limit, dialLim
 			// a TCP connect still to come, and the dial limit bounds it too.
 			if !p.state.CompareAndSwap(phaseLocal, phaseDialling) {
 				p.state.CompareAndSwap(phaseConnected, phaseDialling)
+				return
+			}
+			if fallback {
+				dial := &ipv6Dial{start: time.Now()}
+				dial.timer = time.AfterFunc(ipv6DialTimeout, func() {
+					if p.connectedAt.Load() == 0 && p.state.CompareAndSwap(phaseDialling, phaseCut) {
+						cancel()
+					}
+				})
+				p.ipv6.Store(dial)
 			}
 		},
 		func(c net.Conn) {
@@ -480,6 +511,20 @@ func (p *connectPhase) stop() {
 	if p.timer != nil {
 		p.timer.Stop()
 	}
+	if dial := p.ipv6.Load(); dial != nil {
+		dial.timer.Stop()
+	}
+}
+
+// The scan's dial cut or Polling's own timeout can fire at the same instant.
+// Count time spent waiting for TCP, regardless of which timer won.
+func (p *connectPhase) stalledDial(err error) bool {
+	dial := p.ipv6.Load()
+	if dial == nil || p.connectedAt.Load() != 0 || time.Since(dial.start) < ipv6DialTimeout {
+		return false
+	}
+	state := p.state.Load()
+	return state == phaseCut || (state == phaseDialling && isTimeoutError(err))
 }
 
 // extended reports an attempt allowed past dialLimit once connected.
@@ -1826,10 +1871,9 @@ func (m *Manager) ConnectSession(ctx context.Context, target string) (net.Conn, 
 // dialEndpoints walks the endpoint candidates until one of them yields a
 // connection.
 //
-// The loop only ever advances on errStrategyScanFailed - every transport on
-// that address was tried and every one of them died. That signal is the useful
-// one precisely because it arrives on the hot reconnect path, where the
-// pre-flight gate is skipped. A pre-flight that fails outright means the whole
+// Normally the loop advances on errStrategyScanFailed. A stalled IPv6 TCP
+// dial can instead yield directly to the same endpoint's IPv4, without a
+// verdict on its transports. A pre-flight that fails outright means the whole
 // network is down, not this endpoint, so it stops the loop without touching
 // anyone's health: otherwise closing a laptop lid would park every candidate.
 func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, Strategy, endpoint.Candidate, bool, error) {
@@ -1869,7 +1913,10 @@ func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, S
 	stayHere, rescanned := false, false
 	var rescanExclude []string // the transports the route verdict was about
 	for attempt := 0; attempt < budget; attempt++ {
-		if attempt > 0 && !stayHere {
+		// A stalled IPv6 dial already chose this server's IPv4. Go straight
+		// to its real dial: another gate or probe could move the pin again.
+		directIPv4 := errors.Is(lastErr, errTryIPv4)
+		if attempt > 0 && !stayHere && !directIPv4 {
 			next, ok := sel.Next(sel.Now())
 			if !ok {
 				break
@@ -1889,7 +1936,7 @@ func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, S
 			if !sleepCtx(ctx, rescanPause()) {
 				break
 			}
-		} else {
+		} else if !directIPv4 {
 			gated, err := m.preflightCandidate(ctx, sel, cand)
 			if err != nil {
 				// The gate found no network at all. That is not this endpoint's
@@ -1906,7 +1953,7 @@ func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, S
 		// as probed, so this is a no-op then. On the hot reconnect path, where
 		// the gate is skipped, this is the only thing that notices a dead
 		// family - which is exactly what the old one-shot IPv6 check did.
-		if !rescan {
+		if !rescan && !directIPv4 {
 			probed, kept := sel.ProbeCurrent(ctx)
 			if !kept && probed.Addr != cand.Addr {
 				// The family probe moved the pin. Before this line the move was
@@ -1927,6 +1974,9 @@ func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, S
 
 		start := time.Now()
 		scan := &scanState{addr: cand.Addr}
+		if cand.Family == endpoint.FamilyV6 && attempt+1 < budget && !rescan {
+			_, scan.ipv4Fallback = m.swallowSibling(sel, cand, nil)
+		}
 		var swallowedOn, swallowedTransports []string
 		var exclude []string
 		if rescan {
@@ -1944,6 +1994,23 @@ func (m *Manager) dialEndpoints(ctx context.Context, target string) (net.Conn, S
 			return conn, strategy, cand, true, nil
 		}
 		lastErr = err
+		if errors.Is(err, errTryIPv4) {
+			if cause := ctxErr(ctx); cause != nil {
+				return nil, nil, endpoint.Candidate{}, false, cause
+			}
+			// One unanswered dial is a failed probe, not a verdict on all
+			// transports. Recheck availability: health is shared across dials.
+			sel.ReportProbe(cand, false, 0)
+			sib, ok := m.swallowSibling(sel, cand, nil)
+			if !ok {
+				// The dial timer cancelled the attempt, not the caller.
+				return nil, nil, endpoint.Candidate{}, false, fmt.Errorf("%w: %s stalled and IPv4 is no longer available", ErrCycleUnanswered, cand)
+			}
+			log.Info("TCP connect to %s stalled, trying %s", cand, sib)
+			sel.Pin(sib)
+			cand = sib
+			continue
+		}
 
 		if rescan && errors.Is(err, errStrategyScanFailed) && !errors.Is(err, errAddrSilent) &&
 			!scan.answered && scan.timeouts > 0 && scan.unheard == 0 {
@@ -2181,6 +2248,9 @@ func (m *Manager) preflightCandidate(ctx context.Context, sel *endpoint.Selector
 // counter would let that reordering manufacture a silence verdict for an
 // address that had already answered.
 type scanState struct {
+	// ipv4Fallback allows the first unanswered TCP dial to yield to an
+	// available IPv4 address of the same endpoint within this cycle.
+	ipv4Fallback bool
 	// answered records that some transport got a reply - a refusal, a reset, a
 	// rejected handshake. One is enough: whatever is wrong from there on is a
 	// property of a transport, which is what the scan exists to work around.
@@ -2914,6 +2984,9 @@ func (m *Manager) connectWithRTTScan(ctx context.Context, target string, exclude
 				dialBudget = budget / 2
 			}
 			conn, latency, refused, err := m.connectThroughRefusal(ctx, lastSuccessful, target, budget, dialBudget, scan)
+			if errors.Is(err, errTryIPv4) {
+				return nil, nil, err
+			}
 
 			if err == nil {
 				// Success - update stats (also records the breaker success)
@@ -3238,6 +3311,9 @@ func (m *Manager) connectWithRTTScan(ctx context.Context, target string, exclude
 				dialBudget = budget / 2
 			}
 			conn, latency, refused, err := m.connectThroughRefusal(ctx, s, target, budget, dialBudget, scan)
+			if errors.Is(err, errTryIPv4) {
+				return nil, nil, err
+			}
 
 			if err == nil {
 				// Success - update confidence with latency and save for fast reconnect
