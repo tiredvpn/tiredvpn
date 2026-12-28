@@ -1,8 +1,9 @@
 package strategy
 
-// SingleFlightREALITYStrategy is an opt-in REALITY variant for testing whether
-// serialising handshake starts across donor names helps on a specific path.
-// Its wire protocol and server requirements are identical to REALITY.
+// SingleFlightREALITYStrategy is available only when explicitly selected. It
+// shares the manager's REALITY handshake gate and adds a global lane for its own
+// handshake starts, while retaining the shared per-SNI limit. The wire format
+// and server requirements remain identical to baseline REALITY.
 type SingleFlightREALITYStrategy struct {
 	*REALITYStrategy
 }
@@ -20,5 +21,5 @@ func (s *SingleFlightREALITYStrategy) Priority() int {
 }
 
 func (s *SingleFlightREALITYStrategy) Description() string {
-	return "REALITY with one TLS handshake at a time across all donor names"
+	return "REALITY with variant handshake starts serialized across donor names and spaced 450-600 ms apart"
 }

@@ -39,7 +39,7 @@ Sorted by priority. Lower priority = tried earlier.
 | `imap_camouflage` | IMAP Camouflage | TCP | 29 | always |
 | `state_exhaustion` | State Table Exhaustion | TCP | 50 | always |
 | `icmp_tunnel` | ICMP Tunnel | ICMP | 70 | `-icmp-tunnel` |
-| `reality_singleflight` | REALITY Single Flight | TLS/TCP | 1000 | always; experimental, explicitly select with `-strategy reality_singleflight` |
+| `reality_singleflight` | REALITY Single Flight | TLS/TCP | 1000 | explicit only: `-strategy reality_singleflight` |
 
 "always" means: the client has a server address (`-server`, `-server-v6`, or a
 `[[servers]]` list) *and* a secret. Miss either and none of the "always" rows
@@ -50,6 +50,12 @@ registers no strategy at all.
 `morph_*` is the one exception: it needs the secret but not the server address,
 because it dials through the manager's endpoint selector rather than a pinned
 address.
+
+`reality_singleflight` is registered as explicit-only. It is absent from
+automatic strategy ordering, `ProbeAll`, and automatic fallback. Existing
+configurations that leave strategy selection on automatic continue to use the
+baseline `reality` strategy. Select the experimental variant with
+`-strategy reality_singleflight`.
 
 ### `mesh_relay` is not reachable from the CLI
 
@@ -102,6 +108,23 @@ authentication in the ClientHello. Two transports live behind one ID:
 the process lifetime on purpose. `-pq` plus `-pq-server-key` adds ML-KEM-768 /
 ML-DSA-65 on top of the classical exchange. `-reality-require-data-v2` refuses
 servers still on the v1 data layer instead of silently downgrading.
+
+### REALITY Single Flight — `reality_singleflight`
+
+This experimental, explicit-only variant uses the same REALITY wire format,
+fingerprint, authentication, data framing, and server configuration as
+`reality`. It changes client handshake timing: variant handshakes are serialized
+across donor SNI names, with a spacing reservation from 450 ms up to (but not
+including) 600 ms. Serialization and the shared SNI gate can make the actual
+gap longer. The baseline strategy retains its existing per-SNI concurrency and
+spacing rules.
+Both strategies share the per-SNI gate, so the variant does not bypass the
+baseline's per-SNI concurrency limit. The timing change is visible on the wire
+as more widely spaced TLS handshake starts to donors; it can add connection
+setup latency and does not claim improved success under filtering.
+
+Select it with `-strategy reality_singleflight` for controlled testing. It is
+not considered by automatic choice, probing, or fallback.
 
 ### Seqovl (TCP sequence overlap) — `seqovl`
 

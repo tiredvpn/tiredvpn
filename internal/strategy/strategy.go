@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,9 +75,10 @@ type Result struct {
 
 // Manager manages multiple strategies and performs auto-fallback
 type Manager struct {
-	strategies []Strategy
-	results    map[string]*Result
-	mu         sync.RWMutex
+	strategies         []Strategy
+	explicitStrategies map[string]Strategy
+	results            map[string]*Result
+	mu                 sync.RWMutex
 
 	// Config
 	probeTimeout   time.Duration
@@ -321,6 +323,7 @@ func (m *Manager) shouldSkipFastReconnect(strategyID string, now time.Time) bool
 func NewManager() *Manager {
 	m := &Manager{
 		strategies:            make([]Strategy, 0),
+		explicitStrategies:    make(map[string]Strategy),
 		results:               make(map[string]*Result),
 		probeTimeout:          10 * time.Second,
 		connectTimeout:        30 * time.Second,
@@ -368,6 +371,22 @@ func (m *Manager) Register(s Strategy) {
 
 	// Sort by priority
 	m.sortStrategies()
+}
+
+// registerExplicit keeps an experimental strategy available to ForceStrategy
+// without adding it to automatic selection, probes, or fallback scans.
+func (m *Manager) registerExplicit(s Strategy) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.explicitStrategies == nil {
+		m.explicitStrategies = make(map[string]Strategy)
+	}
+	m.explicitStrategies[s.ID()] = s
+	m.results[s.ID()] = &Result{
+		Strategy:   s,
+		Confidence: 0.5,
+	}
+	log.Debug("Registered explicit-only strategy: %s (id=%s)", s.Name(), s.ID())
 }
 
 // ConnectivityChecker returns the pre-flight gate, or nil when none was set.
@@ -548,6 +567,11 @@ func (m *Manager) ForceStrategy(idPrefix string) error {
 			break
 		}
 	}
+	if len(matched) == 0 {
+		if s, ok := m.explicitStrategies[idPrefix]; ok {
+			matched = []Strategy{s}
+		}
+	}
 
 	if len(matched) == 0 {
 		return fmt.Errorf("no strategy matching: %s", idPrefix)
@@ -588,6 +612,17 @@ func (m *Manager) ListStrategyIDs() string {
 		if !seen[baseID] {
 			seen[baseID] = true
 			ids = append(ids, baseID)
+		}
+	}
+	explicitIDs := make([]string, 0, len(m.explicitStrategies))
+	for id := range m.explicitStrategies {
+		explicitIDs = append(explicitIDs, id)
+	}
+	sort.Strings(explicitIDs)
+	for _, id := range explicitIDs {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
 		}
 	}
 	return strings.Join(ids, ", ")
@@ -2018,8 +2053,8 @@ func registerTLSStrategies(m *Manager, cfg DefaultManagerConfig, hasServer, hasS
 	}
 	m.Register(newConfiguredReality())
 	singleFlight := newConfiguredReality()
-	singleFlight.gate = newSingleFlightHandshakeGate()
-	m.Register(&SingleFlightREALITYStrategy{REALITYStrategy: singleFlight})
+	singleFlight.singleFlight = true
+	m.registerExplicit(&SingleFlightREALITYStrategy{REALITYStrategy: singleFlight})
 
 	m.Register(NewWebSocketPaddedStrategy(m, cfg.Secret))
 	m.Register(NewHTTPPollingStrategy(m, cfg.Secret))

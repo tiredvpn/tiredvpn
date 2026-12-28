@@ -595,7 +595,7 @@ priority order; `-strategy <id>` pins one.
 | `icmp_tunnel` | ICMP Tunnel | Backup tunnel over ICMP Echo (opt-in: `-icmp-tunnel`, requires CAP_NET_RAW and a server started with `-enable-icmp`) |
 | `ssh_camouflage` | SSH Camouflage | Tunnel under SSH traffic (priority 28, requires server support) |
 | `imap_camouflage` | IMAP Camouflage | Tunnel under IMAP mail protocol (priority 29, requires server support) |
-| `reality_singleflight` | REALITY Single Flight | Experimental REALITY strategy; serializes TLS handshakes across donor SNI names with 450–600 ms between starts (select with `-strategy reality_singleflight`) |
+| `reality_singleflight` | REALITY Single Flight | Explicit-only experimental REALITY variant; serializes its handshake starts across donor SNI names with a 450 ms to <600 ms spacing reservation while retaining the shared per-SNI gate. Same wire format and server configuration; adds handshake delay and changes donor handshake timing. Select with `-strategy reality_singleflight`; excluded from automatic selection, probing, and fallback. |
 
 The strategy engine supports:
 
