@@ -586,6 +586,7 @@ HTTPS inside the tunnel is a separate layer and still protects you. See the
 | `icmp_tunnel` | ICMP Tunnel | yes | Backup tunnel over ICMP Echo (opt-in: `-icmp-tunnel`, requires CAP_NET_RAW and a server started with `-enable-icmp`); ChaCha20-Poly1305 with per-session keys from the secret |
 | `ssh_camouflage` | SSH Camouflage | yes | Tunnel under SSH traffic (priority 28, requires server support); server auth token over the SSH session id |
 | `imap_camouflage` | IMAP Camouflage | no | Tunnel under IMAP mail protocol (priority 29, requires server support). SASL CRAM-MD5 authenticates client to server only - camouflage-only |
+| `reality_singleflight` | REALITY Single Flight | yes | Explicit-only experimental REALITY variant. Uses the same REALITY authentication and server setup; serializes its own handshake starts across donor SNI names with a 450 ms to <600 ms spacing reservation, while sharing the per-SNI gate. Adds handshake delay and changes donor handshake timing. Select with `-strategy reality_singleflight`; excluded from automatic selection, probing, and fallback. |
 
 The strategy engine supports:
 

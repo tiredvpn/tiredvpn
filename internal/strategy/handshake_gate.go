@@ -41,6 +41,12 @@ const (
 	// handshakeSpacingJitter is added on top of minHandshakeSpacing, uniformly
 	// at random, so the spacing itself does not become a fixed-period signal.
 	handshakeSpacingJitter = 250 * time.Millisecond
+
+	// singleFlightMinSpacing is the floor between starts made by the explicitly
+	// selected single-flight variant. Jitter keeps it from becoming a fixed
+	// period while the shared per-SNI lane continues to enforce its own limits.
+	singleFlightMinSpacing = 450 * time.Millisecond
+	singleFlightJitter     = 150 * time.Millisecond
 )
 
 // handshakeGate throttles TLS handshake starts per donor SNI.
@@ -59,6 +65,18 @@ type handshakeGate struct {
 
 	mu   sync.Mutex
 	lane map[string]*sniLane
+	// global is the additional lane used only by the explicitly selected
+	// single-flight variant. Every REALITY instance still uses lane for its
+	// shared per-SNI occupancy and spacing limits.
+	global *sniLane
+
+	singleFlightMinSpacing time.Duration
+	singleFlightJitter     time.Duration
+
+	// clock and wait are injectable so spacing tests can assert reservations
+	// without depending on wall time or scheduler timing.
+	clock    func() time.Time
+	waitFunc func(context.Context, time.Duration) error
 }
 
 // sniLane holds the per-SNI state: an occupancy semaphore and the earliest
@@ -81,11 +99,14 @@ func newHandshakeGateWith(maxConcurrent int, minSpacing, jitter time.Duration) *
 		maxConcurrent = 1
 	}
 	return &handshakeGate{
-		maxConcurrent: maxConcurrent,
-		minSpacing:    minSpacing,
-		jitter:        jitter,
-		rnd:           rand.New(rand.NewSource(time.Now().UnixNano())),
-		lane:          make(map[string]*sniLane),
+		maxConcurrent:          maxConcurrent,
+		minSpacing:             minSpacing,
+		jitter:                 jitter,
+		rnd:                    rand.New(rand.NewSource(time.Now().UnixNano())),
+		lane:                   make(map[string]*sniLane),
+		global:                 &sniLane{slots: make(chan struct{}, 1)},
+		singleFlightMinSpacing: singleFlightMinSpacing,
+		singleFlightJitter:     singleFlightJitter,
 	}
 }
 
@@ -101,12 +122,20 @@ func (g *handshakeGate) laneFor(sni string) *sniLane {
 }
 
 func (g *handshakeGate) spacing() time.Duration {
-	if g.jitter <= 0 {
-		return g.minSpacing
+	return g.randomSpacing(g.minSpacing, g.jitter)
+}
+
+func (g *handshakeGate) singleFlightSpacing() time.Duration {
+	return g.randomSpacing(g.singleFlightMinSpacing, g.singleFlightJitter)
+}
+
+func (g *handshakeGate) randomSpacing(min, jitter time.Duration) time.Duration {
+	if jitter <= 0 {
+		return min
 	}
 	g.rndMu.Lock()
 	defer g.rndMu.Unlock()
-	return g.minSpacing + time.Duration(g.rnd.Int63n(int64(g.jitter)))
+	return min + time.Duration(g.rnd.Int63n(int64(jitter)))
 }
 
 // gateNow and gateTimer are acquire's clock and wait timer. Vars so a test
@@ -126,29 +155,85 @@ var (
 // bounds the total time spent queued, and a queued dial dies with the request
 // that asked for it rather than outliving it.
 func (g *handshakeGate) acquire(ctx context.Context, sni string) (func(), error) {
-	lane := g.laneFor(sni)
+	return g.acquireWithMode(ctx, sni, false)
+}
 
+// acquireWithMode always takes the shared per-SNI lane. Single-flight dials
+// additionally take the one-slot global lane, so they serialize with each
+// other across donor names without bypassing REALITY's existing SNI ceiling.
+func (g *handshakeGate) acquireWithMode(ctx context.Context, sni string, singleFlight bool) (func(), error) {
+	var global *sniLane
+	if singleFlight {
+		global = g.global
+		if err := acquireLaneSlot(ctx, global); err != nil {
+			return nil, err
+		}
+		wait := global.reserve(g.now(), g.singleFlightSpacing())
+		if err := g.wait(ctx, wait); err != nil {
+			releaseLaneSlot(global)
+			return nil, err
+		}
+	}
+
+	lane := g.laneFor(sni)
+	if err := acquireLaneSlot(ctx, lane); err != nil {
+		if global != nil {
+			releaseLaneSlot(global)
+		}
+		return nil, err
+	}
+
+	wait := lane.reserve(g.now(), g.spacing())
+	if err := g.wait(ctx, wait); err != nil {
+		releaseLaneSlot(lane)
+		if global != nil {
+			releaseLaneSlot(global)
+		}
+		return nil, err
+	}
+
+	return func() {
+		releaseLaneSlot(lane)
+		if global != nil {
+			releaseLaneSlot(global)
+		}
+	}, nil
+}
+
+func acquireLaneSlot(ctx context.Context, lane *sniLane) error {
 	select {
 	case lane.slots <- struct{}{}:
+		return nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
+}
 
-	release := func() { <-lane.slots }
+func releaseLaneSlot(lane *sniLane) {
+	<-lane.slots
+}
 
-	wait := lane.reserve(gateNow(), g.spacing())
+func (g *handshakeGate) now() time.Time {
+	if g.clock != nil {
+		return g.clock()
+	}
+	return gateNow()
+}
+
+func (g *handshakeGate) wait(ctx context.Context, wait time.Duration) error {
 	if wait <= 0 {
-		return release, nil
+		return nil
 	}
-
+	if g.waitFunc != nil {
+		return g.waitFunc(ctx, wait)
+	}
 	timer := gateTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
-		return release, nil
+		return nil
 	case <-ctx.Done():
-		release()
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }
 

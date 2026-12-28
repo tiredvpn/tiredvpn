@@ -70,6 +70,10 @@ type REALITYStrategy struct {
 	// gate serialises TLS handshakes per donor SNI. See handshake_gate.go.
 	gate *handshakeGate
 
+	// singleFlight adds the experimental global lane on top of the shared
+	// per-SNI gate. It is true only on SingleFlightREALITYStrategy.
+	singleFlight bool
+
 	// B1 transport: a real TLS 1.3 handshake with authentication in session_id.
 	// Off unless the server's static public key is configured, because without
 	// it there is nothing to seal against.
@@ -341,7 +345,7 @@ func (r *REALITYStrategy) connect(ctx context.Context, target string, wrapFirstF
 	if err != nil {
 		sniKey = dest
 	}
-	releaseGate, err := r.gate.acquire(ctx, sniKey)
+	releaseGate, err := r.gate.acquireWithMode(ctx, sniKey, r.singleFlight)
 	if err != nil {
 		return nil, fmt.Errorf("reality: handshake gate: %w", err)
 	}
