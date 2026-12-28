@@ -140,7 +140,7 @@ func TestSingleFlightIsExplicitOnlyAndSharesRealityGate(t *testing.T) {
 	}
 	selected := m.GetOrderedStrategies()
 	if len(selected) != 1 || selected[0].ID() != "reality" {
-		t.Fatalf("forcing baseline REALITY selected %v", strategyIDs(selected))
+		t.Fatalf("forcing baseline REALITY selected %v", singleFlightStrategyIDs(selected))
 	}
 
 	m2 := NewDefaultManager(DefaultManagerConfig{ServerAddr: "127.0.0.1:443", Secret: []byte("test-secret")})
@@ -149,7 +149,7 @@ func TestSingleFlightIsExplicitOnlyAndSharesRealityGate(t *testing.T) {
 	}
 	selected = m2.GetOrderedStrategies()
 	if len(selected) != 1 || selected[0].ID() != "reality_singleflight" {
-		t.Fatalf("explicitly forcing single-flight selected %v", strategyIDs(selected))
+		t.Fatalf("explicitly forcing single-flight selected %v", singleFlightStrategyIDs(selected))
 	}
 }
 
@@ -162,7 +162,7 @@ func TestExplicitOnlyStrategiesAreExcludedFromProbeAll(t *testing.T) {
 
 	results := m.ProbeAll(context.Background(), "unused")
 	if len(results) != 1 || results[0].Strategy.ID() != "regular" {
-		t.Fatalf("ProbeAll results = %v, want only regular strategy", strategyIDsFromResults(results))
+		t.Fatalf("ProbeAll results = %v, want only regular strategy", singleFlightStrategyIDsFromResults(results))
 	}
 	if regular.probeCalls != 1 || explicit.probeCalls != 0 {
 		t.Fatalf("ProbeAll calls: regular=%d explicit=%d, want 1 and 0", regular.probeCalls, explicit.probeCalls)
@@ -209,7 +209,7 @@ func (s *singleFlightTestStrategy) Connect(context.Context, string) (net.Conn, e
 	return nil, errors.New("test strategy should not be dialed")
 }
 
-func strategyIDs(strategies []Strategy) []string {
+func singleFlightStrategyIDs(strategies []Strategy) []string {
 	ids := make([]string, len(strategies))
 	for i, s := range strategies {
 		ids[i] = s.ID()
@@ -217,7 +217,7 @@ func strategyIDs(strategies []Strategy) []string {
 	return ids
 }
 
-func strategyIDsFromResults(results []Result) []string {
+func singleFlightStrategyIDsFromResults(results []Result) []string {
 	ids := make([]string, len(results))
 	for i, r := range results {
 		ids[i] = r.Strategy.ID()
