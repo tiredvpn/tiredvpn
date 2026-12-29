@@ -21,5 +21,5 @@ func (s *SingleFlightREALITYStrategy) Priority() int {
 }
 
 func (s *SingleFlightREALITYStrategy) Description() string {
-	return "REALITY with variant handshake starts serialized across donor names and spaced 450-600 ms apart"
+	return "REALITY with cross-donor single-flight handshake starts and a 450 ms to <600 ms spacing reservation"
 }

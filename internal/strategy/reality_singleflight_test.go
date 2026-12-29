@@ -112,6 +112,7 @@ func TestSingleFlightRetainsSharedPerSNILimit(t *testing.T) {
 
 func TestSingleFlightIsExplicitOnlyAndSharesRealityGate(t *testing.T) {
 	m := NewDefaultManager(DefaultManagerConfig{ServerAddr: "127.0.0.1:443", Secret: []byte("test-secret")})
+	defer m.Close()
 	var baseline *REALITYStrategy
 	for _, s := range m.GetOrderedStrategies() {
 		if s.ID() == "reality_singleflight" {
@@ -144,6 +145,7 @@ func TestSingleFlightIsExplicitOnlyAndSharesRealityGate(t *testing.T) {
 	}
 
 	m2 := NewDefaultManager(DefaultManagerConfig{ServerAddr: "127.0.0.1:443", Secret: []byte("test-secret")})
+	defer m2.Close()
 	if err := m2.ForceStrategy("reality_singleflight"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +157,7 @@ func TestSingleFlightIsExplicitOnlyAndSharesRealityGate(t *testing.T) {
 
 func TestExplicitOnlyStrategiesAreExcludedFromProbeAll(t *testing.T) {
 	m := NewManager()
+	defer m.Close()
 	regular := &singleFlightTestStrategy{id: "regular"}
 	explicit := &singleFlightTestStrategy{id: "experimental"}
 	m.Register(regular)
@@ -171,6 +174,7 @@ func TestExplicitOnlyStrategiesAreExcludedFromProbeAll(t *testing.T) {
 
 func TestExplicitOnlyStrategiesAreExcludedFromAutomaticFallback(t *testing.T) {
 	m := NewManager()
+	defer m.Close()
 	regular := &singleFlightTestStrategy{id: "regular", connectErr: errors.New("regular failed")}
 	explicit := &singleFlightTestStrategy{id: "experimental"}
 	m.Register(regular)
