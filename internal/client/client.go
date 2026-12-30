@@ -31,7 +31,7 @@ import (
 )
 
 var (
-	Version   = "1.11.11"
+	Version   = "1.11.12"
 	BuildTime = "unknown"
 
 	// Global metrics instance (nil if metrics disabled)
