@@ -1,28 +1,28 @@
 Origin: TiredVPN
 Label: TiredVPN
 Codename: stable
-Date: Sun, 27 Dec 2026 23:32:59 UTC
+Date: Wed, 30 Dec 2026 21:44:28 UTC
 Architectures: amd64 arm64
 Components: main
 Description: TiredVPN apt repository
 MD5Sum:
- c2a96257cb8c70f260a707d0a9534308 747 main/binary-amd64/Packages
- a1504ffe1b98a32451ef79b6e578801f 524 main/binary-amd64/Packages.gz
+ 17cf48dc51cacb682b2958a2d21cc1ae 747 main/binary-amd64/Packages
+ 00b8f44ae8117735d249d2e51df7b4bd 525 main/binary-amd64/Packages.gz
  a1cb1598e0aa53fb7a19e480edb1fd61 106 main/binary-amd64/Release
- 0f9fa66225ae73754f992c8a47a7fe9d 747 main/binary-arm64/Packages
- c4d0f4082772fcd9bdab3c729195a3b9 524 main/binary-arm64/Packages.gz
+ ab8813ef768db975f4b3c72fd224b285 747 main/binary-arm64/Packages
+ 04ba0c5a97877f1b5d0183bc229e600d 525 main/binary-arm64/Packages.gz
  833f0c2c40c4bd6fc40c49fa19ba6a0e 106 main/binary-arm64/Release
 SHA1:
- f8e2e1ea747f87ed21a23341971bd0f7444dcf82 747 main/binary-amd64/Packages
- fc1140bbc407e06bf1fd68c322fb33acfae6ecf3 524 main/binary-amd64/Packages.gz
+ fbf8dce0d255c812e9a91ca5711a865e7152e628 747 main/binary-amd64/Packages
+ 56534e69f45be7674b82dbe21a54ec99a4248498 525 main/binary-amd64/Packages.gz
  cbfc21b1aea4c89370605c63ec154f6fec1a0765 106 main/binary-amd64/Release
- 815e02e92d0428797eba86dc035607cfb88b7eac 747 main/binary-arm64/Packages
- a1b9a3a1d92a58578e2beb3dae14582f7ed91ba6 524 main/binary-arm64/Packages.gz
+ 5efa556aed3164867d4cef9d2cfd843cd3ce34a3 747 main/binary-arm64/Packages
+ fa908e951bb2b5898ea9f09573b65d1762636abc 525 main/binary-arm64/Packages.gz
  3bca33c026140b27d9e2f0e3015f33da87d18e20 106 main/binary-arm64/Release
 SHA256:
- 13aa18510e2d6c7874ec051d7f60e62f8ab7d1c5853c84eff5811470dd8031b4 747 main/binary-amd64/Packages
- e2128a1deef814569cb6c39a1d446c412e061eca1a9c2eaa13654265ef5018d7 524 main/binary-amd64/Packages.gz
+ 65e592453f7b2c07c46c3364404fa67ed740a37afd3dfc22ec6a72d33081fded 747 main/binary-amd64/Packages
+ 9e01ab69542c7d3971d0e846245c77dc544f3e5c7409ca5d47c6d84dfffcc3ba 525 main/binary-amd64/Packages.gz
  f56fb9ff2142f536cc47925e506d8cc1e0f6279b4aa0d1ed26922aa43934b7c7 106 main/binary-amd64/Release
- 4aa9f3b78cabe4cb663ac82ea069dccef041b66d6426acf8499125e33840958b 747 main/binary-arm64/Packages
- 1b6d999f7cf87df1025233f0222defd99052181cb30898883625c06fed7a4ea4 524 main/binary-arm64/Packages.gz
+ c4d721c0e4d44b001ed4f7d818473e8fa5e6feabc1362f5c2e2e9c8da8e03f5d 747 main/binary-arm64/Packages
+ 1ecf6ccce9ba9dfd93e34abf088768efce0839d0060a48d7b272a4ebbcc7c2e2 525 main/binary-arm64/Packages.gz
  2ea051df46bf72e3e60ff7def56f180e193b56db497b982353db591146d6542a 106 main/binary-arm64/Release
