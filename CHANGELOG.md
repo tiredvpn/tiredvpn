@@ -7,6 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.11.12] - 2026-12-30
+
+### Fixed
+
+- Android keeps the same VPN interface when a reconnect changes the IPv4 or IPv6 lease. The relay translates the new addresses so apps keep their VPN routes during network changes.
+
 ## [1.11.11] - 2026-12-28
 
 ### Fixed

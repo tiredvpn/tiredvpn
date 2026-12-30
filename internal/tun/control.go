@@ -93,10 +93,13 @@ type ControlServer struct {
 	// Connection state
 	mu              sync.Mutex
 	serverConn      net.Conn // Connection to VPN server
-	assignedIP      net.IP   // IP assigned by server
-	serverIP        net.IP   // Server's TUN IP
-	assignedIP6     net.IP   // IPv6 assigned by server (dual-stack only)
-	serverIP6       net.IP   // Server's TUN IPv6 (dual-stack only)
+	interfaceIP     net.IP   // Android VpnService address, pinned until disconnect
+	interfaceIP6    net.IP
+	interfacePeer6  net.IP // Informational peer reported with the pinned address
+	assignedIP      net.IP // IP assigned by server
+	serverIP        net.IP // Server's TUN IP
+	assignedIP6     net.IP // IPv6 assigned by server (dual-stack only)
+	serverIP6       net.IP // Server's TUN IPv6 (dual-stack only)
 	mtu             int
 	waitingForFd    bool
 	tunFdCh         chan int      // Channel to receive TUN fd
@@ -649,10 +652,10 @@ func (cs *ControlServer) handleConnect(ctx context.Context) ControlResponse {
 		// Already connected, return existing config
 		return ControlResponse{
 			Status:    "waiting_fd",
-			IP:        cs.assignedIP.String(),
+			IP:        cs.hostIP().String(),
 			ServerIP:  cs.serverIP.String(),
-			IP6:       ipString(cs.assignedIP6),
-			ServerIP6: ipString(cs.serverIP6),
+			IP6:       ipString(cs.hostIP6()),
+			ServerIP6: ipString(cs.hostPeer6()),
 			DNS:       cs.config.DNS,
 			MTU:       cs.mtu,
 			Routes:    cs.config.Routes,
@@ -712,6 +715,7 @@ func (cs *ControlServer) handleConnect(ctx context.Context) ControlResponse {
 	}
 
 	cs.assignedIP = realAssignedIP
+	cs.pinHostIP(realAssignedIP)
 	cs.serverIP = realServerIP
 	cs.waitingForFd = true
 
@@ -721,8 +725,8 @@ func (cs *ControlServer) handleConnect(ctx context.Context) ControlResponse {
 		Status:    "waiting_fd",
 		IP:        realAssignedIP.String(),
 		ServerIP:  realServerIP.String(),
-		IP6:       ipString(cs.assignedIP6),
-		ServerIP6: ipString(cs.serverIP6),
+		IP6:       ipString(cs.hostIP6()),
+		ServerIP6: ipString(cs.hostPeer6()),
 		DNS:       cs.config.DNS,
 		MTU:       cs.mtu,
 		Routes:    cs.config.Routes,
@@ -821,10 +825,10 @@ func (cs *ControlServer) handleSetFdWithReceivedFd(ctx context.Context, fd int) 
 	// Get connection metadata for Android UI
 	resp := ControlResponse{
 		Status:    "connected",
-		IP:        cs.assignedIP.String(),
+		IP:        cs.hostIP().String(),
 		ServerIP:  cs.serverIP.String(),
-		IP6:       ipString(cs.assignedIP6),
-		ServerIP6: ipString(cs.serverIP6),
+		IP6:       ipString(cs.hostIP6()),
+		ServerIP6: ipString(cs.hostPeer6()),
 		Connected: true,
 	}
 	if cs.config.GetConnectionInfoFn != nil {
@@ -869,10 +873,10 @@ func (cs *ControlServer) hotSwapTunFdLocked(newFd int) ControlResponse {
 
 	resp := ControlResponse{
 		Status:    "connected",
-		IP:        cs.assignedIP.String(),
+		IP:        cs.hostIP().String(),
 		ServerIP:  cs.serverIP.String(),
-		IP6:       ipString(cs.assignedIP6),
-		ServerIP6: ipString(cs.serverIP6),
+		IP6:       ipString(cs.hostIP6()),
+		ServerIP6: ipString(cs.hostPeer6()),
 		Connected: true,
 	}
 	if cs.config.GetConnectionInfoFn != nil {
@@ -912,6 +916,8 @@ func (cs *ControlServer) handleDisconnect() ControlResponse {
 	}
 
 	cs.assignedIP = nil
+	cs.interfaceIP = nil
+	cs.interfaceIP6, cs.interfacePeer6 = nil, nil
 	cs.serverIP = nil
 	cs.waitingForFd = false
 
@@ -929,7 +935,7 @@ func (cs *ControlServer) handleStatus() ControlResponse {
 	}
 
 	if cs.assignedIP != nil {
-		resp.IP = cs.assignedIP.String()
+		resp.IP = cs.hostIP().String()
 	}
 	if cs.serverIP != nil {
 		resp.ServerIP = cs.serverIP.String()
@@ -1072,7 +1078,7 @@ func (cs *ControlServer) handleReconnect(ctx context.Context, reason string, new
 				log.Info("Server assigned new IP: %s (was: %s)", res.AssignedIP, cs.assignedIP)
 				cs.assignedIP = res.AssignedIP
 				// Update TUN device with new local IP
-				if cs.tunDev != nil {
+				if cs.interfaceIP == nil && cs.tunDev != nil {
 					cs.tunDev.UpdateLocalIP(res.AssignedIP)
 				}
 			}
@@ -1160,11 +1166,11 @@ func (cs *ControlServer) handleReconnect(ctx context.Context, reason string, new
 	// Get connection metadata for Android UI
 	resp := ControlResponse{
 		Status:      "connected",
-		IP:          cs.assignedIP.String(),
+		IP:          cs.hostIP().String(),
 		ServerIP:    cs.serverIP.String(),
-		IP6:         ipString(cs.assignedIP6),
-		ServerIP6:   ipString(cs.serverIP6),
-		IPv6Removed: ipv6Removed,
+		IP6:         ipString(cs.hostIP6()),
+		ServerIP6:   ipString(cs.hostPeer6()),
+		IPv6Removed: ipv6Removed && cs.interfaceIP == nil,
 		Connected:   true,
 	}
 	if cs.config.GetConnectionInfoFn != nil {
@@ -1547,7 +1553,7 @@ func (cs *ControlServer) attemptReconnect(ctx context.Context, networkChanged bo
 		if !assignedIP.Equal(cs.assignedIP) {
 			log.Info("Server assigned new IP: %s (was: %s)", assignedIP, cs.assignedIP)
 			cs.assignedIP = assignedIP
-			if cs.tunDev != nil {
+			if cs.interfaceIP == nil && cs.tunDev != nil {
 				cs.tunDev.UpdateLocalIP(assignedIP)
 			}
 		}
@@ -1563,8 +1569,10 @@ func (cs *ControlServer) attemptReconnect(ctx context.Context, networkChanged bo
 		cs.serverIP6 = serverIP6
 		// Sent from its own goroutine: sendEvent takes cs.mu, which this
 		// function holds for its whole body.
-		go cs.sendEvent("ipv6_changed", fmt.Sprintf(`{"ip6":"%s","server_ip6":"%s"}`,
-			ipString(assignedIP6), ipString(serverIP6)))
+		if cs.interfaceIP == nil {
+			go cs.sendEvent("ipv6_changed", fmt.Sprintf(`{"ip6":"%s","server_ip6":"%s"}`,
+				ipString(assignedIP6), ipString(serverIP6)))
+		}
 	}
 
 	// Start new TUN relay
@@ -1782,6 +1790,11 @@ func (cs *ControlServer) performTUNHandshake(ctx context.Context) (assignedIP, s
 // callbacks, for the relay's stall detector (SessionStrategyFn).
 func (cs *ControlServer) startRelay(tunDev *TUNDevice, serverConn net.Conn, localIP, remoteIP net.IP, stopCh chan struct{}, cb *RelayCallbacks) *tunRelay {
 	cb.Strategy = cs.sessionStrategy()
+	cb.lease = newIPv4Lease(cs.interfaceIP, localIP)
+	cb.lease6 = newIPv6Lease(cs.hostIP6(), cs.assignedIP6)
+	if cb.lease != nil {
+		log.Info("Android stable TUN: host=%s lease=%s", cs.interfaceIP, localIP)
+	}
 	return startTUNRelay(tunDev, serverConn, localIP, remoteIP, stopCh, cb)
 }
 

@@ -361,7 +361,7 @@ each a way for a probe to tell the exit from the site it imitates:
 
 Before turning the flag on, know what it opens. The tag binds neither the
 hello nor the exit, so a copy works once on every exit that shares the secret
-(previous section). TiredVPN 1.11.11 still uses v1 tags. Upgrading to this
+(previous section). TiredVPN 1.11.12 still uses v1 tags. Upgrading to this
 release does not change that limitation. If you enable the flag:
 
 - use per-client registry secrets, not one global `-secret`, on any exit

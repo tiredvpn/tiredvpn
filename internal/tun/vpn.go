@@ -3453,6 +3453,8 @@ type RelayErrorCallback func(reason string)
 
 // RelayCallbacks contains all callbacks for TUN relay events
 type RelayCallbacks struct {
+	lease       *ipv4Lease
+	lease6      *ipv6Lease
 	OnError     func(reason string) // Called when relay dies (timeout, read error, etc.)
 	OnKeepalive func()              // Called when keepalive received from server
 	// OnSessionEnd is called once when the relay's session ends on its own,
@@ -3600,7 +3602,7 @@ func (r *tunRelay) run() {
 	// after a restart, into a control connection that no longer exists.
 	go runDeadConnectionMonitor(r.stopCh, r.done, r.safeClose, r.idleDuration, r.callbacks)
 	go runKeepaliveSender(r.stopCh, r.done, r.serverConn, r.connFailed)
-	go runTUNToServer(r.stopCh, r.firstStop, r.safeClose, r.firstDev, r.serverConn, r.updateActivity, r.connFailed, &r.stall)
+	go runTUNToServer(r.stopCh, r.firstStop, r.safeClose, r.firstDev, r.serverConn, r.updateActivity, r.connFailed, &r.stall, r.callbacks)
 	go r.watchStalls()
 
 	errorReason := runServerToTUN(r.stopCh, r.safeClose, &r.tun, r.serverConn, r.remoteIP, r.updateActivity, r.callbacks, &r.stall)
@@ -3651,7 +3653,7 @@ func (r *tunRelay) SwapTUN(newDev *TUNDevice) bool {
 	close(r.readerStop)
 	r.readerStop = make(chan struct{})
 	r.tun.Store(newDev)
-	go runTUNToServer(r.stopCh, r.readerStop, r.safeClose, newDev, r.serverConn, r.updateActivity, r.connFailed, &r.stall)
+	go runTUNToServer(r.stopCh, r.readerStop, r.safeClose, newDev, r.serverConn, r.updateActivity, r.connFailed, &r.stall, r.callbacks)
 	return true
 }
 
@@ -3718,7 +3720,7 @@ func runKeepaliveSender(stopCh chan struct{}, relayDone <-chan struct{}, serverC
 // device); stopCh ends the whole relay.
 //
 // stall, when set, sees every packet on its way up (the stall detector).
-func runTUNToServer(stopCh, readerStop chan struct{}, safeClose func(), tunDev *TUNDevice, serverConn net.Conn, updateActivity func(), connFailed func(), stall *relayStall) {
+func runTUNToServer(stopCh, readerStop chan struct{}, safeClose func(), tunDev *TUNDevice, serverConn net.Conn, updateActivity func(), connFailed func(), stall *relayStall, callbacks *RelayCallbacks) {
 	buf := make([]byte, tunDev.mtu+4)
 	pktCount := 0
 	for {
@@ -3759,6 +3761,9 @@ func runTUNToServer(stopCh, readerStop chan struct{}, safeClose func(), tunDev *
 		binary.BigEndian.PutUint32(buf[:4], uint32(n))
 		if stall != nil {
 			stall.flows.up(buf[4:4+n], time.Now())
+		}
+		if callbacks != nil && !callbacks.translateLease(buf[4:4+n], true) {
+			continue
 		}
 
 		serverConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -3837,6 +3842,9 @@ func runServerToTUN(stopCh chan struct{}, safeClose func(), tun *atomic.Pointer[
 			return fmt.Sprintf("server_read_data: %v", err)
 		}
 
+		if callbacks != nil && !callbacks.translateLease(buf, false) {
+			continue
+		}
 		ClampTCPMSS(buf, tunDev.mtu)
 
 		pktCount++
