@@ -1,0 +1,69 @@
+name: Publish NetworkManager packages
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Plugin version with a reviewed SHA-256 manifest (without v)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: gh-pages-repo
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+      - name: Fetch approved release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -f "packaging/network-manager/$VERSION.sha256"
+          gh release download "v$VERSION" -R tiredvpn/tiredvpn-network-manager \
+            -p '*.deb' -p '*.rpm' -D dist
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm reprepro createrepo-c
+          bash packaging/network-manager/verify.sh
+      - uses: crazy-max/ghaction-import-gpg@v6
+        id: gpg
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+      - name: Sign repository copies and update indexes
+        env:
+          KEY: ${{ steps.gpg.outputs.fingerprint }}
+        run: |
+          expected_fingerprint=4471E83104605F6BB8F3EE0B26AB51B6A825EFBD
+          test "$KEY" = "$expected_fingerprint"
+          bash packaging/network-manager/publish.sh
+      - name: Publish gh-pages
+        working-directory: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add apt/db apt/dists apt/pool rpm
+          if ! git diff --cached --quiet; then
+            git config user.name tiredvpn
+            git config user.email tiredvpn@users.noreply.github.com
+            git commit -m "deploy: publish NetworkManager $VERSION" -m 'Context:
+          I checked the plugin release against the approved checksums.
+          I verified the signed packages and repository indexes.'
+            git push origin HEAD:gh-pages
+          fi
+          # A push with GITHUB_TOKEN does not trigger a branch-based Pages build.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
