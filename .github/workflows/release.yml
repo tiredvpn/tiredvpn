@@ -38,7 +38,7 @@ jobs:
             ./internal/...
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned, not "latest", on purpose. A floating linter is not a gate:
           # golangci-lint 2.13.1 added a check that turned CI red on main with
